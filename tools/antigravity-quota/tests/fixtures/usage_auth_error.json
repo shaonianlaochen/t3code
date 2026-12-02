@@ -1,0 +1,5 @@
+{
+  "status": "ERROR",
+  "error_code": 401,
+  "error": "Not logged into Antigravity. Please run agy login."
+}

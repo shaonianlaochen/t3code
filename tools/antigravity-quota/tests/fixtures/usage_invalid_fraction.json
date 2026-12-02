@@ -1,0 +1,23 @@
+{
+  "status": "SUCCESS",
+  "num_turns": 0,
+  "conversation_id": "",
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "name": "Gemini Models",
+          "buckets": [
+            {
+              "id": "gemini-5h",
+              "window": "5h",
+              "remaining_fraction": 1.25,
+              "reset_time": "2026-12-02T15:00:00Z"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

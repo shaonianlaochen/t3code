@@ -9,7 +9,9 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  parseHttpQuotaFreshness,
   poolSources,
+  resolveDualThreadDetailsGroups,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
 } from "./ThreadDetailsUsage.logic";
@@ -174,5 +176,217 @@ describe("resolveThreadHttpQuotas", () => {
       resolveThreadHttpQuotas(instanceId, [source]).map((quota) => quota.accountLabel),
     ).toEqual(["Work plan"]);
     expect(resolveThreadHttpQuotas(null, [source])).toEqual([]);
+  });
+});
+
+describe("parseHttpQuotaFreshness", () => {
+  it("detects fresh, stale, refresh failed, and combined labels", () => {
+    expect(
+      parseHttpQuotaFreshness(["Antigravity · refreshed 2026-12-02 10:30 UTC (5m ago)"]),
+    ).toBeNull();
+    expect(
+      parseHttpQuotaFreshness(["Antigravity · stale (2h ago, refreshed 2026-12-02 10:30 UTC)"]),
+    ).toEqual({
+      kind: "stale",
+      detail: "Antigravity · stale (2h ago, refreshed 2026-12-02 10:30 UTC)",
+    });
+    expect(parseHttpQuotaFreshness(["Antigravity · cached 15m ago (last refresh failed)"])).toEqual(
+      {
+        kind: "refreshFailed",
+        detail: "Antigravity · cached 15m ago (last refresh failed)",
+      },
+    );
+    expect(parseHttpQuotaFreshness(["Antigravity · stale (2h ago, last refresh failed)"])).toEqual({
+      kind: "staleAndRefreshFailed",
+      detail: "Antigravity · stale (2h ago, last refresh failed)",
+    });
+  });
+});
+
+describe("resolveDualThreadDetailsGroups", () => {
+  const codexId = ProviderInstanceId.make("codex");
+  const antigravityId = ProviderInstanceId.make("antigravity");
+  const antigravityDriver = ProviderDriverKind.make("antigravity");
+
+  const codexProvider: ServerProvider = {
+    instanceId: codexId,
+    driver: codex,
+    displayName: "Codex",
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt,
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: limitsAt(25),
+  };
+
+  const antigravityProvider: ServerProvider = {
+    instanceId: antigravityId,
+    driver: antigravityDriver,
+    displayName: "Antigravity",
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt,
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: unsupported,
+  };
+
+  function antigravitySource(
+    label: string,
+    options?: { error?: string; omitAccounts?: boolean },
+  ): UsageLimitSourceSnapshot {
+    return {
+      id: UsageLimitSourceId.make("antigravity-http"),
+      kind: "http",
+      label: "Antigravity Quota",
+      checkedAt,
+      accounts: [],
+      ...(options?.error ? { error: options.error } : {}),
+      quotaAccounts: options?.omitAccounts
+        ? []
+        : [
+            {
+              id: "antigravity-local",
+              label,
+              providerInstanceId: antigravityId,
+              windows: [
+                { id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 40 },
+                { id: "gemini-weekly", kind: "weekly", label: "Gemini · Weekly", usedPercent: 18 },
+              ],
+            },
+          ],
+    };
+  }
+
+  it("shows both Codex and Antigravity groups in either session and preserves both when switching models", () => {
+    const sources = [antigravitySource("Antigravity · refreshed 2026-12-02 10:30 UTC (5m ago)")];
+    const providers = [codexProvider, antigravityProvider];
+
+    const fromCodex = resolveDualThreadDetailsGroups(
+      codexId,
+      "gpt-6.2-sol",
+      providers,
+      sources,
+      now,
+    );
+    expect(fromCodex.map((g) => ({ id: g.id, label: g.label, active: g.active }))).toEqual([
+      { id: "codex", label: "Codex", active: true },
+      { id: "antigravity", label: "Antigravity", active: false },
+    ]);
+    expect(fromCodex[0]?.resolved?.kind).toBe("instance");
+    expect(fromCodex[1]?.quotas.map((q) => q.window.id)).toEqual(["gemini-5h", "gemini-weekly"]);
+
+    const fromAntigravity = resolveDualThreadDetailsGroups(
+      antigravityId,
+      "gemini-4-neon",
+      providers,
+      sources,
+      now,
+    );
+    expect(fromAntigravity.map((g) => ({ id: g.id, label: g.label, active: g.active }))).toEqual([
+      { id: "codex", label: "Codex", active: false },
+      { id: "antigravity", label: "Antigravity", active: true },
+    ]);
+    expect(fromAntigravity[0]?.resolved?.kind).toBe("instance");
+    expect(fromAntigravity[1]?.quotas.map((q) => q.window.id)).toEqual([
+      "gemini-5h",
+      "gemini-weekly",
+    ]);
+  });
+
+  it("keeps Antigravity readings visible when Codex data is missing", () => {
+    const sources = [antigravitySource("Antigravity · stale (2h ago, last refresh failed)")];
+    const groups = resolveDualThreadDetailsGroups(
+      antigravityId,
+      "gemini-4-neon",
+      [antigravityProvider],
+      sources,
+      now,
+    );
+    expect(groups[0]).toMatchObject({ id: "codex", resolved: null, quotas: [] });
+    expect(groups[1]?.quotas).toHaveLength(2);
+    expect(groups[1]?.quotaFreshness?.kind).toBe("staleAndRefreshFailed");
+  });
+
+  it("keeps Codex readings visible and surfaces HTTP source errors when Antigravity fails", () => {
+    const sources = [
+      antigravitySource("Antigravity", {
+        omitAccounts: true,
+        error: "HTTP 503 Service Unavailable",
+      }),
+    ];
+    const groups = resolveDualThreadDetailsGroups(
+      codexId,
+      "gpt-6.2-sol",
+      [codexProvider, antigravityProvider],
+      sources,
+      now,
+    );
+    expect(groups[0]?.resolved?.kind).toBe("instance");
+    expect(groups[1]?.quotas).toEqual([]);
+    expect(groups[1]?.sourceError).toBe("HTTP 503 Service Unavailable");
+  });
+
+  it("retains a third active provider alongside Codex and Antigravity", () => {
+    const sources = [antigravitySource("Antigravity · refreshed 2026-12-02 10:30 UTC (5m ago)")];
+    const groups = resolveDualThreadDetailsGroups(
+      instanceId,
+      "claude-opus-5-5",
+      [claudeInstance(limitsAt(15)), codexProvider, antigravityProvider],
+      sources,
+      now,
+    );
+    expect(groups.map((g) => g.id)).toEqual([`active:${instanceId}`, "codex", "antigravity"]);
+  });
+
+  it("surfaces HTTP errors even when a failed source uses a generic label without 'antigravity'", () => {
+    const genericFailedSource: UsageLimitSourceSnapshot = {
+      id: UsageLimitSourceId.make("local-http-1"),
+      kind: "http",
+      label: "Quota",
+      checkedAt,
+      accounts: [],
+      quotaAccounts: [],
+      error: "Connection refused",
+    };
+    const groups = resolveDualThreadDetailsGroups(
+      codexId,
+      "gpt-6.2-sol",
+      [codexProvider, antigravityProvider],
+      [genericFailedSource],
+      now,
+    );
+    expect(groups[0]?.resolved?.kind).toBe("instance");
+    expect(groups[1]?.quotas).toEqual([]);
+    expect(groups[1]?.sourceError).toBe("Connection refused");
+  });
+
+  it("keeps configured Antigravity HTTP readings visible when switching to a second Antigravity instance", () => {
+    const workAntigravityId = ProviderInstanceId.make("antigravity-work");
+    const workAntigravityProvider: ServerProvider = {
+      ...antigravityProvider,
+      instanceId: workAntigravityId,
+      displayName: "Antigravity Work",
+    };
+    const sources = [antigravitySource("Antigravity · refreshed 2026-01-15 10:30 UTC (5m ago)")];
+    const groups = resolveDualThreadDetailsGroups(
+      workAntigravityId,
+      "gemini-4-neon",
+      [codexProvider, antigravityProvider, workAntigravityProvider],
+      sources,
+      now,
+    );
+    expect(groups[1]?.active).toBe(true);
+    expect(groups[1]?.quotas.map((q) => q.window.id)).toEqual(["gemini-5h", "gemini-weekly"]);
+    expect(groups[1]?.quotas[0]?.accountLabel).toContain("Antigravity");
   });
 });

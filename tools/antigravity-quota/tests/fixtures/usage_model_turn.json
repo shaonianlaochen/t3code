@@ -1,0 +1,12 @@
+{
+  "conversation_id": "11a21e91-redacted-conv",
+  "status": "SUCCESS",
+  "response": "You have used 42% of your quota.",
+  "duration_seconds": 1.24,
+  "num_turns": 1,
+  "usage": {
+    "input_tokens": 1200,
+    "output_tokens": 25,
+    "total_tokens": 1225
+  }
+}

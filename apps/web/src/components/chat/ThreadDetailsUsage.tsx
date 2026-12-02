@@ -32,10 +32,11 @@ import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
+  type HttpQuotaFreshnessHint,
   nextPoolReset,
   poolSources,
-  resolveThreadDetailsLimits,
-  resolveThreadHttpQuotas,
+  resolveDualThreadDetailsGroups,
+  type ThreadDetailsUsageGroup,
 } from "./ThreadDetailsUsage.logic";
 
 const PACE_LABEL: Record<LimitPace, string> = {
@@ -60,7 +61,7 @@ function limitTone(left: number): UsageTone {
   return null;
 }
 
-/** The selected provider's limit windows. Each row reads as room left and opens the usage page. */
+/** Always displays labeled Codex and Antigravity limit groups, keeping both visible across model switches. */
 export function ThreadDetailsUsage({
   environmentId,
   providerInstanceId,
@@ -71,9 +72,8 @@ export function ThreadDetailsUsage({
   const gt = useGT();
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
-  const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
-  const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
-  if (!resolved && quotas.length === 0) return null;
+  const groups = resolveDualThreadDetailsGroups(providerInstanceId, model, providers, sources, now);
+  if (groups.length === 0) return null;
 
   return (
     <ThreadDetailsSection
@@ -82,25 +82,136 @@ export function ThreadDetailsUsage({
       showHeading={false}
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        {resolved?.kind === "pool" ? (
-          resolved.windows.map((window) => <PoolRow key={window.id} window={window} now={now} />)
-        ) : resolved?.limits.needsUsageAccess && providerInstanceId !== null ? (
-          <UsageAccessRow
+        {groups.map((group, index) => (
+          <UsageLimitGroup
+            key={group.id}
+            group={group}
             environmentId={environmentId}
-            instanceId={providerInstanceId}
             providers={providers}
+            now={now}
+            showDivider={index > 0}
           />
-        ) : (
-          resolved &&
-          (quotas.length === 0 || limitsNotice(resolved.limits) === null) && (
-            <InstanceRows limits={resolved.limits} now={now} />
-          )
-        )}
-        {quotas.map(({ key, accountLabel, window }) => (
-          <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
         ))}
       </div>
     </ThreadDetailsSection>
+  );
+}
+
+function FreshnessBadge({ hint }: { readonly hint: HttpQuotaFreshnessHint }) {
+  const gt = useGT();
+  const isError = hint.kind === "refreshFailed" || hint.kind === "staleAndRefreshFailed";
+  const label =
+    hint.kind === "staleAndRefreshFailed"
+      ? gt("Stale · failed")
+      : hint.kind === "refreshFailed"
+        ? gt("Refresh failed")
+        : gt("Stale");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            className={cn(
+              "cursor-default truncate text-3xs font-medium",
+              isError ? "text-error-foreground" : "text-warning-foreground",
+            )}
+          />
+        }
+      >
+        {label}
+      </TooltipTrigger>
+      <TooltipPopup side="left" sideOffset={16}>
+        <span className="text-foreground">{hint.detail}</span>
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function UsageLimitGroup({
+  group,
+  environmentId,
+  providers,
+  now,
+  showDivider,
+}: {
+  readonly group: ThreadDetailsUsageGroup;
+  readonly environmentId: EnvironmentId;
+  readonly providers: readonly ServerProvider[];
+  readonly now: number;
+  readonly showDivider: boolean;
+}) {
+  const gt = useGT();
+  const resolved = group.resolved;
+  const quotas = group.quotas;
+  const resolvedHasValidWindows =
+    resolved !== null && (resolved.kind === "pool" || limitsNotice(resolved.limits) === null);
+  const showSourceError =
+    quotas.length === 0 && !resolvedHasValidWindows && group.sourceError !== null;
+  const showMissingFallback = quotas.length === 0 && !resolved && !showSourceError;
+
+  return (
+    <>
+      <div
+        data-usage-limit-group={group.id}
+        className={cn(
+          "col-span-3 flex items-center justify-between gap-2 px-2.5 text-2xs",
+          showDivider ? "mt-1 border-t border-border/50 pt-1.5 pb-0.5" : "pt-0.5 pb-0.5",
+        )}
+      >
+        <span
+          className={cn(
+            "truncate font-medium",
+            group.active ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {group.label}
+        </span>
+        {group.quotaFreshness ? <FreshnessBadge hint={group.quotaFreshness} /> : null}
+      </div>
+      {resolved?.kind === "pool" ? (
+        resolved.windows.map((window) => <PoolRow key={window.id} window={window} now={now} />)
+      ) : resolved?.limits.needsUsageAccess &&
+        group.providerInstanceId !== null &&
+        quotas.length === 0 ? (
+        <UsageAccessRow
+          environmentId={environmentId}
+          instanceId={group.providerInstanceId}
+          providers={providers}
+        />
+      ) : showSourceError ? (
+        <UsageRow
+          label={gt("Limits", { $context: "usage limits row label" })}
+          fill={null}
+          tone="error"
+          value={gt("Unavailable")}
+          tooltip={<span className="text-foreground">{group.sourceError}</span>}
+          opensUsage
+        />
+      ) : (
+        resolved &&
+        (quotas.length === 0 || limitsNotice(resolved.limits) === null) && (
+          <InstanceRows limits={resolved.limits} now={now} />
+        )
+      )}
+      {quotas.map(({ key, accountLabel, window }) => (
+        <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
+      ))}
+      {showMissingFallback ? (
+        <UsageRow
+          label={gt("Limits", { $context: "usage limits row label" })}
+          fill={null}
+          tone={null}
+          value={gt("Unavailable")}
+          tooltip={
+            <span className="text-foreground">
+              {gt("No quota data available for {label}.", { label: group.label })}
+            </span>
+          }
+          opensUsage
+        />
+      ) : null}
+    </>
   );
 }
 
