@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  UsageLimitSourceId,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
@@ -101,5 +102,84 @@ describe("UsageLimitsPooled next refill", () => {
       <UsageLimitsPooled presentations={presentations} now={Date.parse("2026-10-25T18:00:00Z")} />,
     );
     await expect.element(screen.getByText(/^↻ \+\d+%$/)).not.toBeInTheDocument();
+  });
+});
+
+describe("UsageLimitsPooled HTTP quota cards", () => {
+  it("renders HTTP quota windows as Codex-style cards with freshness status", async () => {
+    const antigravityId = ProviderInstanceId.make("antigravity");
+    const antigravityProvider: ServerProvider = {
+      instanceId: antigravityId,
+      driver: ProviderDriverKind.make("antigravity"),
+      displayName: "Antigravity",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt,
+      models: [],
+      slashCommands: [],
+      skills: [],
+      usageLimits: {
+        checkedAt,
+        windows: [],
+        unavailable: { reason: "unsupported" },
+      },
+    };
+    const presentations = new Map([
+      [
+        EnvironmentId.make("desk"),
+        {
+          entry: { target: { label: "Desk" } },
+          serverConfig: {
+            providers: [antigravityProvider],
+            usageLimitSources: [
+              {
+                id: UsageLimitSourceId.make("antigravity-http"),
+                kind: "http" as const,
+                label: "Antigravity",
+                checkedAt,
+                accounts: [],
+                quotaAccounts: [
+                  {
+                    id: "antigravity-local",
+                    label: "Antigravity · stale (2h ago, refreshed 2026-10-25 14:00 UTC)",
+                    providerInstanceId: antigravityId,
+                    windows: [
+                      {
+                        id: "gemini-5h",
+                        kind: "session" as const,
+                        label: "Gemini · 5-hour",
+                        usedPercent: 55,
+                        resetsAt: "2026-10-25T18:00:00.000Z",
+                      },
+                      {
+                        id: "3p-5h",
+                        kind: "session" as const,
+                        label: "Claude & GPT (shared) · 5-hour",
+                        usedPercent: 0,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    ]);
+
+    await using screen = await render(
+      <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+    );
+
+    await expect.element(screen.getByRole("heading", { name: "Antigravity" })).toBeVisible();
+    await expect
+      .element(screen.getByText("Antigravity · stale (2h ago, refreshed 2026-10-25 14:00 UTC)"))
+      .toBeVisible();
+    await expect.element(screen.getByText("Gemini · 5-hour")).toBeVisible();
+    await expect.element(screen.getByText("45%", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("100%", { exact: true })).toBeVisible();
   });
 });

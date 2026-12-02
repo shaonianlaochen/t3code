@@ -8,10 +8,12 @@ import {
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
+  paceOf,
   paceRemainingPercent,
   remainingPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
+import type { ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
 import { T, Var, useGT, useMessages } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -32,12 +34,14 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { parseHttpQuotaFreshness } from "../chat/ThreadDetailsUsage.logic";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
   collectExternalUsageLinks,
@@ -679,6 +683,241 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
   );
 }
 
+type HttpQuotaSourceItem = ReturnType<typeof collectHttpQuotaSources>[number];
+type HttpQuotaAccountItem = NonNullable<HttpQuotaSourceItem["quotaAccounts"]>[number];
+type HttpQuotaWindowItem = HttpQuotaAccountItem["windows"][number];
+
+function inferHttpWindowDurationMins(window: HttpQuotaWindowItem): number | undefined {
+  if (window.kind === "session") return 300;
+  if (window.kind === "weekly") return 7 * 24 * 60;
+  return undefined;
+}
+
+function toDisplayWindow(window: HttpQuotaWindowItem, now: number): ServerProviderUsageWindow {
+  const resetsAtMs = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+  const inferredDuration =
+    Number.isFinite(resetsAtMs) && resetsAtMs > now
+      ? inferHttpWindowDurationMins(window)
+      : undefined;
+  return inferredDuration !== undefined
+    ? { ...window, windowDurationMins: inferredDuration }
+    : window;
+}
+
+function HttpQuotaWindowBar({
+  window,
+  accountLabel,
+  color,
+  now,
+}: {
+  readonly window: ServerProviderUsageWindow;
+  readonly accountLabel: string;
+  readonly color: string;
+  readonly now: number;
+}) {
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const gt = useGT();
+  const m = useMessages();
+  const remaining = remainingPercent(window);
+  const timeLeft = paceRemainingPercent(window, now);
+  const [barRef, paceMark] = usePaceMark(timeLeft);
+  const resetsIn = formatResetsIn(window, now, m);
+  const refillIn = formatResetsIn(window, now, m, "refill");
+  const resetsAt = window.resetsAt
+    ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
+    : null;
+  const summary = [
+    gt("{label}: {remaining}% left", { label: window.label, remaining }),
+    resetsIn,
+    timeLeft === null ? null : gt("{timeLeft}% of the window left", { timeLeft }),
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return (
+    <div className="min-w-0">
+      <SharedTooltipTrigger
+        render={
+          <div
+            ref={barRef}
+            role="img"
+            aria-label={summary}
+            tabIndex={0}
+            style={paceMark?.gappedTrack}
+            className="relative h-5 min-w-0 cursor-default rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:h-8"
+          />
+        }
+        label={
+          <div className="flex flex-col gap-0.5">
+            <span className="text-foreground">
+              {timeLeft !== null
+                ? gt("{remaining}% left · {timeLeft}% of the window left", {
+                    remaining,
+                    timeLeft,
+                  })
+                : gt("{remaining}% left", { remaining })}
+            </span>
+            <span className="text-muted-foreground">{accountLabel}</span>
+            {resetsAt ? (
+              <span className="text-muted-foreground">
+                {resetsIn
+                  ? gt("Resets {resetsAt} · {resetsIn}", { resetsAt, resetsIn })
+                  : gt("Resets {resetsAt}", { resetsAt })}
+              </span>
+            ) : null}
+          </div>
+        }
+      >
+        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
+          <div className="absolute inset-0" style={paceMark?.gap}>
+            {remaining > 0 ? (
+              <div
+                aria-hidden
+                className="absolute inset-y-0 left-0 rounded-md opacity-35"
+                style={{ width: `${remaining}%`, backgroundColor: color }}
+              />
+            ) : null}
+            {remaining < 100 ? (
+              <div
+                aria-hidden
+                className="absolute inset-y-0 right-0 opacity-20"
+                style={{
+                  width: `${100 - remaining}%`,
+                  backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
+                  backgroundSize: "7px 7px",
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
+        {paceMark ? (
+          <span
+            aria-hidden
+            className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+            style={paceMark.tick}
+          />
+        ) : null}
+        {refillIn ? (
+          <div className="relative flex h-full min-w-0 items-center justify-end overflow-hidden rounded-md px-2 text-xs">
+            <span className="flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
+              {refillIn}
+            </span>
+          </div>
+        ) : null}
+      </SharedTooltipTrigger>
+    </div>
+  );
+}
+
+function HttpQuotaSection({
+  source,
+  providers,
+  now,
+}: {
+  readonly source: HttpQuotaSourceItem;
+  readonly providers: readonly ServerProvider[];
+  readonly now: number;
+}) {
+  const accounts = source.quotaAccounts ?? [];
+  const primaryProvider = accounts
+    .map((account) =>
+      account.providerInstanceId
+        ? providers.find((entry) => entry.instanceId === account.providerInstanceId)
+        : undefined,
+    )
+    .find((entry): entry is ServerProvider => entry !== undefined);
+  const driver = primaryProvider?.driver;
+  const color =
+    normalizeProviderAccentColor(primaryProvider?.accentColor) ??
+    (driver ? barColor(driver) : "var(--foreground)");
+  const headingLabel =
+    primaryProvider?.displayName ??
+    (driver ? (providerClients.get(driver)?.label ?? source.label) : source.label);
+  const freshness = parseHttpQuotaFreshness(accounts.map((account) => account.label));
+  const statusDetail = accounts.length === 1 ? accounts[0]?.label : null;
+
+  return (
+    <section data-http-quota-section={source.id} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
+          {driver ? (
+            <ProviderInstanceIcon
+              driverKind={driver}
+              displayName={headingLabel}
+              accentColor={primaryProvider?.accentColor}
+              indicatorBackground="var(--background)"
+              className="size-5"
+              iconClassName="size-4 text-foreground/80"
+            />
+          ) : null}
+          {headingLabel}
+        </h2>
+        {statusDetail ? (
+          <span
+            className={cn(
+              "text-xs tabular-nums",
+              freshness?.kind === "refreshFailed" || freshness?.kind === "staleAndRefreshFailed"
+                ? "text-error-foreground"
+                : freshness?.kind === "stale"
+                  ? "text-warning-foreground"
+                  : "text-muted-foreground",
+            )}
+          >
+            {statusDetail}
+          </span>
+        ) : null}
+      </div>
+      {accounts.map((account) => {
+        const accountProvider = account.providerInstanceId
+          ? providers.find((entry) => entry.instanceId === account.providerInstanceId)
+          : primaryProvider;
+        const accountColor =
+          normalizeProviderAccentColor(accountProvider?.accentColor) ??
+          (accountProvider ? barColor(accountProvider.driver) : color);
+        return (
+          <Fragment key={account.id}>
+            {accounts.length > 1 ? (
+              <h3 className="text-xs font-medium text-muted-foreground">{account.label}</h3>
+            ) : null}
+            {account.windows.map((rawWindow) => {
+              const displayWindow = toDisplayWindow(rawWindow, now);
+              const remaining = remainingPercent(displayWindow);
+              const pace = paceOf(displayWindow, now);
+              return (
+                <div
+                  key={`${account.id}:${rawWindow.id}`}
+                  className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]"
+                >
+                  <div className="flex flex-col gap-1">
+                    <span className="text-sm font-medium text-foreground">{rawWindow.label}</span>
+                    <span className="flex items-baseline gap-2">
+                      <span className="text-3xl font-semibold text-foreground tabular-nums">
+                        {remaining}%
+                      </span>
+                      <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                        <span>
+                          <T context="remaining usage percentage">left</T>
+                        </span>
+                        {pace ? <PaceIcon pace={pace} /> : null}
+                      </span>
+                    </span>
+                  </div>
+                  <HttpQuotaWindowBar
+                    window={displayWindow}
+                    accountLabel={account.label}
+                    color={accountColor}
+                    now={now}
+                  />
+                </div>
+              );
+            })}
+          </Fragment>
+        );
+      })}
+    </section>
+  );
+}
+
 export function UsageLimitsPooled({
   presentations,
   now,
@@ -692,6 +931,9 @@ export function UsageLimitsPooled({
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
+  const allProviders = [...presentations.values()].flatMap(
+    (presentation) => presentation.serverConfig?.providers ?? [],
+  );
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
   return (
@@ -725,29 +967,7 @@ export function UsageLimitsPooled({
         }
       </Popover>
       {quotaSources.map((source) => (
-        <section key={source.key} className="space-y-3 rounded-xl border p-4">
-          <h2 className="text-sm font-medium">{source.label}</h2>
-          {source.quotaAccounts?.map((account) => (
-            <div key={account.id} className="space-y-1">
-              <h3 className="text-sm font-medium">{account.label}</h3>
-              {account.windows.map((window) => {
-                const reset = formatResetsIn(window, now, m);
-                return (
-                  <div
-                    key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
-                  >
-                    <span>{window.label}</span>
-                    <span>
-                      {gt("{remaining}% left", { remaining: remainingPercent(window) })}
-                      {reset ? ` · ${reset}` : ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </section>
+        <HttpQuotaSection key={source.key} source={source} providers={allProviders} now={now} />
       ))}
       {externalLinks.map((link) => (
         <section
