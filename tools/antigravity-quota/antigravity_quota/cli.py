@@ -148,6 +148,28 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional file containing a Bearer token required on HTTP requests.",
     )
+    serve_p.add_argument(
+        "--allow-manual-refresh",
+        action="store_true",
+        help="Enable opt-in POST /refresh endpoint for manual user-triggered refreshes (GET /quota stays read-only).",
+    )
+    serve_p.add_argument(
+        "--agy-bin",
+        default=os.environ.get("ANTIGRAVITY_QUOTA_AGY_BIN", "agy"),
+        help="Path or executable name for `agy` CLI when --allow-manual-refresh is enabled (default: agy).",
+    )
+    serve_p.add_argument(
+        "--refresh-timeout",
+        type=float,
+        default=25.0,
+        help="Hard timeout in seconds for POST /refresh `agy -p /usage` (default: 25).",
+    )
+    serve_p.add_argument(
+        "--refresh-cooldown-secs",
+        type=int,
+        default=60,
+        help="Minimum cooldown in seconds between POST /refresh invocations (default: 60).",
+    )
 
     show_p = subparsers.add_parser(
         "show",
@@ -219,6 +241,21 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     try:
         provider_instance_id = validate_provider_instance_id(args.provider_instance_id)
         bearer_token = _load_bearer_token(args.bearer_token_file)
+        on_manual_refresh = None
+        if args.allow_manual_refresh:
+            from .refresh import run_refresh
+
+            cache_path = args.cache.expanduser()
+
+            def _trigger_refresh() -> None:
+                run_refresh(
+                    cache_path,
+                    agy_bin=args.agy_bin,
+                    usage_timeout_seconds=args.refresh_timeout,
+                )
+
+            on_manual_refresh = _trigger_refresh
+
         config = ServerConfig(
             cache_path=args.cache.expanduser(),
             host=args.host,
@@ -228,6 +265,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             provider_instance_id=provider_instance_id,
             stale_after_mins=args.stale_after_mins,
             bearer_token=bearer_token,
+            on_manual_refresh=on_manual_refresh,
+            manual_refresh_cooldown_secs=args.refresh_cooldown_secs,
         )
     except (OSError, ValueError) as exc:
         print(f"configuration error: {exc}", file=sys.stderr)

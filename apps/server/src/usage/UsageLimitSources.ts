@@ -68,6 +68,7 @@ export class UsageLimitSources extends Context.Service<
     readonly current: Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
+    readonly forceRefreshHttp?: Effect.Effect<void>;
     readonly consumeResetCredit: (
       input: UsageLimitSourceConsumeResetCreditInput,
     ) => Effect.Effect<ProviderConsumeResetCreditResult, UsageLimitSourceError>;
@@ -236,6 +237,44 @@ export const make = Effect.gen(function* () {
     yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
   }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
 
+  const triggerHttpRefresh = Effect.fn("UsageLimitSources.triggerHttpRefresh")(function* (
+    config: UsageLimitSourceConfig,
+  ) {
+    if (config.kind !== "http") return;
+    const url = URL.parse(config.url);
+    if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return;
+    const managementKey = yield* readManagementKey(config);
+    if (typeof config.managementKey !== "string" && !managementKey) return;
+    const refreshUrl = new URL("/refresh", url.origin);
+    const request = HttpClientRequest.post(refreshUrl).pipe(
+      HttpClientRequest.setHeader("Accept", "application/json"),
+    );
+    yield* http
+      .execute(
+        managementKey
+          ? request.pipe(HttpClientRequest.setHeader("Authorization", `Bearer ${managementKey}`))
+          : request,
+      )
+      .pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.timeout("30 seconds"),
+        Effect.ignore,
+      );
+  });
+
+  const forceRefreshHttp = Effect.gen(function* () {
+    const settings = yield* settingsService.getSettings.pipe(
+      Effect.orElseSucceed((): ServerSettings | null => null),
+    );
+    const httpEntries = Object.entries(settings?.usageLimitSources ?? {}).filter(
+      ([, config]) => config.enabled && config.kind === "http",
+    );
+    yield* Effect.forEach(httpEntries, ([, config]) => triggerHttpRefresh(config), {
+      concurrency: "unbounded",
+      discard: true,
+    });
+  }).pipe(Effect.andThen(refresh), Effect.ignoreCause({ log: true }));
+
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
     input: UsageLimitSourceConsumeResetCreditInput,
@@ -298,6 +337,7 @@ export const make = Effect.gen(function* () {
     current: Ref.get(stateRef),
     consumeResetCredit,
     refresh,
+    forceRefreshHttp,
     get streamChanges() {
       return Stream.unwrap(
         Effect.gen(function* () {

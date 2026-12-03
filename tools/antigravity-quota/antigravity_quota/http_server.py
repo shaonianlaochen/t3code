@@ -13,6 +13,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import threading
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
@@ -35,6 +36,7 @@ from .models import (
 
 QUOTA_PATHS: frozenset[str] = frozenset({"/", "/quota", "/v1/quota"})
 HEALTH_PATH: str = "/healthz"
+REFRESH_PATH: str = "/refresh"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +49,8 @@ class ServerConfig:
     provider_instance_id: str | None = DEFAULT_PROVIDER_INSTANCE_ID
     stale_after_mins: int = DEFAULT_STALE_AFTER_MINS
     bearer_token: str | None = None
+    on_manual_refresh: Callable[[], Any] | None = None
+    manual_refresh_cooldown_secs: int = 60
 
     def __post_init__(self) -> None:
         if not isinstance(self.account_id, str) or not self.account_id.strip():
@@ -56,6 +60,8 @@ class ServerConfig:
         validate_provider_instance_id(self.provider_instance_id)
         if self.stale_after_mins < 1:
             raise ValueError("stale_after_mins must be >= 1")
+        if self.manual_refresh_cooldown_secs < 0:
+            raise ValueError("manual_refresh_cooldown_secs must be >= 0")
 
 
 def format_age(age_seconds: int) -> str:
@@ -180,6 +186,8 @@ class QuotaHTTPServer(ThreadingHTTPServer):
     ) -> None:
         self.config = config
         self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.refresh_lock = threading.Lock()
+        self.last_manual_refresh_at: datetime | None = None
         super().__init__(server_address, handler_cls)
 
 
@@ -350,7 +358,74 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
         self._handle_read(head_only=True)
 
     def do_POST(self) -> None:  # noqa: N802
-        self._method_not_allowed()
+        server = self.server
+        assert isinstance(server, QuotaHTTPServer)
+        cfg = server.config
+        path = urlsplit(self.path).path
+        if cfg.on_manual_refresh is None or path != REFRESH_PATH:
+            self._method_not_allowed()
+            return
+        if not self._is_authorized():
+            self._send_json(
+                HTTPStatus.UNAUTHORIZED,
+                {"error": "unauthorized", "message": "Missing or invalid bearer token."},
+                extra_headers={"WWW-Authenticate": "Bearer"},
+            )
+            return
+
+        now = server.clock().astimezone(timezone.utc)
+        skipped_reason: str | None = None
+        refresh_error: str | None = None
+        with server.refresh_lock:
+            last_at = server.last_manual_refresh_at
+            if (
+                last_at is not None
+                and cfg.manual_refresh_cooldown_secs > 0
+                and (now - last_at).total_seconds() < cfg.manual_refresh_cooldown_secs
+            ):
+                skipped_reason = "cooldown"
+            else:
+                try:
+                    cfg.on_manual_refresh()
+                    server.last_manual_refresh_at = server.clock().astimezone(timezone.utc)
+                except Exception as exc:  # noqa: BLE001
+                    refresh_error = str(exc) or "Manual quota refresh failed."
+
+        if refresh_error is not None:
+            self._send_json(
+                HTTPStatus.BAD_GATEWAY,
+                {"error": "refresh_failed", "message": refresh_error},
+            )
+            return
+
+        try:
+            state = read_cache(cfg.cache_path)
+        except CacheError as exc:
+            self._send_json(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": "invalid_cache", "message": str(exc)},
+            )
+            return
+
+        if state is None or state.snapshot is None:
+            self._send_json(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": "no_snapshot", "message": "No valid Antigravity quota snapshot cached."},
+            )
+            return
+
+        after = server.clock().astimezone(timezone.utc)
+        payload, extra_headers = build_t3_quota_payload(
+            state,
+            account_id=cfg.account_id,
+            account_label=cfg.account_label,
+            provider_instance_id=cfg.provider_instance_id,
+            stale_after_mins=cfg.stale_after_mins,
+            now=after,
+        )
+        if skipped_reason is not None:
+            extra_headers["X-Quota-Refresh-Skipped"] = skipped_reason
+        self._send_json(HTTPStatus.OK, payload, extra_headers=extra_headers)
 
     def do_PUT(self) -> None:  # noqa: N802
         self._method_not_allowed()

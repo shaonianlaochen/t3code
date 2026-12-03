@@ -2612,11 +2612,14 @@ export const layerWsRpc = (
               return { providers: [] };
             }
             if (input.limitsOnly === true) {
+              const refreshSources =
+                input.instanceId === undefined
+                  ? input.fresh === true
+                    ? (usageLimitSources.forceRefreshHttp ?? usageLimitSources.refresh)
+                    : usageLimitSources.refresh
+                  : Effect.void;
               yield* Effect.all(
-                [
-                  input.instanceId === undefined ? usageLimitSources.refresh : Effect.void,
-                  providerRegistry.refreshUsageLimits(input.instanceId),
-                ],
+                [refreshSources, providerRegistry.refreshUsageLimits(input.instanceId)],
                 { concurrency: "unbounded", discard: true },
               );
               return { providers: [] };

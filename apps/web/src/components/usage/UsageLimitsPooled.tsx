@@ -13,7 +13,7 @@ import {
   remainingPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import type { ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
+import type { EnvironmentId, ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
 import { T, Var, useGT, useMessages } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -32,7 +32,10 @@ import {
 import { ensureLocalApi } from "../../localApi";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { RefreshIcon } from "../ui/refresh-icon";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { parseHttpQuotaFreshness } from "../chat/ThreadDetailsUsage.logic";
 import { providerClients } from "../settings/providerDriverMeta";
@@ -811,13 +814,20 @@ function HttpQuotaWindowBar({
 
 function HttpQuotaSection({
   source,
+  environmentId,
   providers,
   now,
 }: {
   readonly source: HttpQuotaSourceItem;
+  readonly environmentId: EnvironmentId | null;
   readonly providers: readonly ServerProvider[];
   readonly now: number;
 }) {
+  const gt = useGT();
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const [refreshing, setRefreshing] = useState(false);
   const accounts = source.quotaAccounts ?? [];
   const primaryProvider = accounts
     .map((account) =>
@@ -836,6 +846,19 @@ function HttpQuotaSection({
   const freshness = parseHttpQuotaFreshness(accounts.map((account) => account.label));
   const statusDetail = accounts.length === 1 ? accounts[0]?.label : null;
 
+  const handleRefresh = async () => {
+    if (refreshing || environmentId === null) return;
+    setRefreshing(true);
+    try {
+      await refreshProviders({
+        environmentId,
+        input: { limitsOnly: true, fresh: true },
+      });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <section data-http-quota-section={source.id} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -852,20 +875,34 @@ function HttpQuotaSection({
           ) : null}
           {headingLabel}
         </h2>
-        {statusDetail ? (
-          <span
-            className={cn(
-              "text-xs tabular-nums",
-              freshness?.kind === "refreshFailed" || freshness?.kind === "staleAndRefreshFailed"
-                ? "text-error-foreground"
-                : freshness?.kind === "stale"
-                  ? "text-warning-foreground"
-                  : "text-muted-foreground",
-            )}
-          >
-            {statusDetail}
-          </span>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {statusDetail ? (
+            <span
+              className={cn(
+                "text-xs tabular-nums",
+                freshness?.kind === "refreshFailed" || freshness?.kind === "staleAndRefreshFailed"
+                  ? "text-error-foreground"
+                  : freshness?.kind === "stale"
+                    ? "text-warning-foreground"
+                    : "text-muted-foreground",
+              )}
+            >
+              {statusDetail}
+            </span>
+          ) : null}
+          {environmentId !== null ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={refreshing}
+              onClick={() => void handleRefresh()}
+              aria-label={gt("Refresh {label} quota", { label: headingLabel })}
+            >
+              <RefreshIcon className="size-3.5" spinning={refreshing} aria-hidden />
+              <span>{refreshing ? gt("Refreshing…") : gt("Refresh")}</span>
+            </Button>
+          ) : null}
+        </div>
       </div>
       {accounts.map((account) => {
         const accountProvider = account.providerInstanceId
@@ -966,9 +1003,19 @@ export function UsageLimitsPooled({
           ) : null
         }
       </Popover>
-      {quotaSources.map((source) => (
-        <HttpQuotaSection key={source.key} source={source} providers={allProviders} now={now} />
-      ))}
+      {quotaSources.map((source) => {
+        const environmentId =
+          [...presentations.keys()].find((id) => source.key.startsWith(`${id}:`)) ?? null;
+        return (
+          <HttpQuotaSection
+            key={source.key}
+            source={source}
+            environmentId={environmentId}
+            providers={allProviders}
+            now={now}
+          />
+        );
+      })}
       {externalLinks.map((link) => (
         <section
           key={link.url}
