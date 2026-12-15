@@ -163,9 +163,9 @@ export interface Preferences {
   readonly codeFontSize?: number | null;
   readonly codeWordBreak?: boolean;
   readonly mathRenderingEnabled?: boolean;
-  /** Unset means on: crash reports are sent unless the user turns them off. */
+  /** Unset means off: crash reports are sent only when the user opts in. */
   readonly crashReportsEnabled?: boolean;
-  /** Unset means on: connection traces are sent unless the user turns them off. */
+  /** Unset means off: connection traces are sent only when the user opts in. */
   readonly connectionTracesEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];

@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# S2 Privacy & Security Invariant Gate (inspired by M3 Code's check-fork-invariants.sh).
+# Verifies that disabled telemetry, opt-in diagnostics, owner-hash omission,
+# and S2 security boundaries have not regressed.
+set -euo pipefail
+cd "$(cd "$(dirname "$0")/.." && pwd)"
+
+bad=0
+fail() {
+  echo "FAIL: $1" >&2
+  bad=1
+}
+
+# 1. Server must wire AnalyticsService.layerNoop (never the live outbound layer by default).
+if ! grep -q "Layer.provideMerge(AnalyticsService.layerNoop)" apps/server/src/server.ts; then
+  fail "apps/server/src/server.ts must provide AnalyticsService.layerNoop"
+fi
+
+# 2. AnalyticsService must not embed hardcoded ingest.t3.codes or PostHog project keys.
+if grep -qE "ingest\.t3\.codes|phc_[A-Za-z0-9]+" apps/server/src/telemetry/AnalyticsService.ts; then
+  fail "apps/server/src/telemetry/AnalyticsService.ts contains hardcoded ingest host or PostHog key"
+fi
+
+# 3. Relay tracing must be opt-in (telemetry.value === true), never opt-out.
+if ! grep -q "telemetry.value === true" packages/shared/src/otelEnvironment.ts; then
+  fail "packages/shared/src/otelEnvironment.ts: isRelayTracingEnabled must require explicit opt-in"
+fi
+
+# 4. Connecting clients must not append clientOwner / clientDevice tracking hashes by default.
+if grep -q "hashTelemetryId" packages/client-runtime/src/authorization/remote.ts; then
+  fail "packages/client-runtime/src/authorization/remote.ts must not hash account/device IDs onto WS URLs"
+fi
+
+# 5. Web relay telemetry must default off unless explicitly enabled.
+if grep -q "isHostedStaticApp() ? true" apps/web/src/cloud/publicConfig.ts; then
+  fail "apps/web/src/cloud/publicConfig.ts must not enable relay telemetry by default"
+fi
+
+# 6. Mobile crash reports & connection traces must default to opt-in (=== true), never opt-out (!== false).
+for f in \
+  apps/mobile/src/features/observability/observe.ts \
+  apps/mobile/src/features/observability/diagnosticsSetting.ts \
+  apps/mobile/src/features/observability/ConnectionTracesSwitch.tsx \
+  apps/mobile/src/features/diagnostics/SettingsDiagnosticsRouteScreen.tsx; do
+  if grep -qE "(crashReportsEnabled|connectionTracesEnabled) !== false" "$f"; then
+    fail "$f must use opt-in (=== true) rather than opt-out (!== false)"
+  fi
+done
+
+# 7. /refresh endpoint must require HTTPS off loopback and a non-empty auth key.
+if ! grep -q "url.protocol !== \"https:\" && !isLoopbackHost(url.hostname)" apps/server/src/usage/UsageLimitSources.ts; then
+  fail "apps/server/src/usage/UsageLimitSources.ts must reject non-loopback HTTP on /refresh"
+fi
+if ! grep -q "if (managementKey.length === 0) return;" apps/server/src/usage/UsageLimitSources.ts; then
+  fail "apps/server/src/usage/UsageLimitSources.ts must reject empty managementKey on /refresh"
+fi
+
+# 8. ClaudeDriver.consumeResetCredit must re-verify live usageAccess before redemption.
+if ! grep -q "if (!(yield\* usageAccess)) return \"noCredit\"" apps/server/src/provider/Drivers/ClaudeDriver.ts; then
+  fail "apps/server/src/provider/Drivers/ClaudeDriver.ts must re-verify usageAccess before redeeming"
+fi
+
+if [ "$bad" -ne 0 ]; then
+  echo "Privacy invariant gate FAILED." >&2
+  exit 1
+fi
+
+echo "PASS: all S2 privacy and security invariants verified."
