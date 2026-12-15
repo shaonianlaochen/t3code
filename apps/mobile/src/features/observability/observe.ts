@@ -14,22 +14,33 @@ interface PromiseRejectionTracker {
   }) => void;
 }
 
+let latestConfiguration = 0;
+let crashReportsAllowed = false;
+
+// Always force dispatching off synchronously at startup so stale native config from a
+// previous launch or an unreadable preference store can never send crash reports unapproved.
+Observe.configure({
+  dispatchingEnabled: false,
+  ...(typeof appVariant === "string" ? { environment: appVariant } : {}),
+});
+
 // React Native tracks unhandled rejections only in development, for LogBox; Observe has no hook.
 if (!__DEV__) {
   const hermes: PromiseRejectionTracker | undefined = Reflect.get(globalThis, "HermesInternal");
   hermes?.enablePromiseRejectionTracker?.({
     allRejections: true,
-    onUnhandled: (_id, rejection) => Observe.reportError(rejection),
+    onUnhandled: (_id, rejection) => {
+      if (crashReportsAllowed) Observe.reportError(rejection);
+    },
   });
 }
-
-let latestConfiguration = 0;
 
 // While sending is off, a dispatch pass drops what it finds, so one runs before turning it back on.
 // Best effort: Observe skips the pass while it is backing off from a failed send.
 export async function setCrashReportsEnabled(enabled: boolean) {
   const configuration = ++latestConfiguration;
   const dispatchingEnabled = crashReportingAvailable && enabled;
+  crashReportsAllowed = dispatchingEnabled;
   if (dispatchingEnabled) {
     await Observe.dispatchEvents();
     if (configuration !== latestConfiguration) return;
@@ -43,9 +54,6 @@ export async function setCrashReportsEnabled(enabled: boolean) {
 if (!crashReportingAvailable) {
   void setCrashReportsEnabled(false);
 } else {
-  // Observe keeps its last configuration across launches; configuring it off while the setting
-  // loads would drop the last session's native crash. Imported lazily so the persistence graph
-  // never runs ahead of the imports `index.ts` orders first.
   const changedSinceLoad = () => latestConfiguration !== 0;
   void import("../../persistence/imperative")
     .then(({ loadPreferences }) => loadPreferences())
@@ -54,10 +62,13 @@ if (!crashReportingAvailable) {
         changedSinceLoad()
           ? undefined
           : setCrashReportsEnabled(preferences.crashReportsEnabled === true),
-      // Observe keeps the last choice it was given, which stands in for the unreadable one.
-      (error: unknown) => console.warn("[observe] could not read the crash report setting", error),
+      (error: unknown) => {
+        console.warn("[observe] could not read the crash report setting", error);
+        if (!changedSinceLoad()) void setCrashReportsEnabled(false);
+      },
     )
     .catch((error: unknown) => {
       console.warn("[observe] could not apply the crash report setting", error);
+      if (!changedSinceLoad()) void setCrashReportsEnabled(false);
     });
 }

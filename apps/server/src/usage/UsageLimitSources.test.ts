@@ -9,6 +9,7 @@ import {
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -185,6 +186,63 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
   );
 });
 
+it.effect("GET readSource refuses non-loopback plain HTTP when a management key is set", () => {
+  const seenUrls: Array<string> = [];
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      seenUrls.push(url.href);
+      return HttpClientResponse.fromWeb(request, Response.json({ version: 1, accounts: [] }));
+    }),
+  );
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    const snapshots = yield* sources.current;
+    const byId = Object.fromEntries(snapshots.map((s) => [s.id, s]));
+    expect(byId["remote-http-with-key"]?.error).toBe(
+      "Non-loopback HTTP quota sources with a management key require HTTPS.",
+    );
+    expect(byId["loopback-http-with-key"]?.error).toBeUndefined();
+    expect(byId["remote-https-with-key"]?.error).toBeUndefined();
+    expect(seenUrls).toEqual(["http://127.0.0.1:8787/v1", "https://remote-ok.test/v1"]);
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({
+        usageLimitSources: {
+          [UsageLimitSourceId.make("remote-http-with-key")]: {
+            kind: "http",
+            url: "http://remote-bad.test/v1",
+            managementKey: "cleartext-secret",
+            enabled: true,
+          },
+          [UsageLimitSourceId.make("loopback-http-with-key")]: {
+            kind: "http",
+            url: "http://127.0.0.1:8787/v1",
+            managementKey: "local-secret",
+            enabled: true,
+          },
+          [UsageLimitSourceId.make("remote-https-with-key")]: {
+            kind: "http",
+            url: "https://remote-ok.test/v1",
+            managementKey: "https-secret",
+            enabled: true,
+          },
+        },
+      }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(HttpClient.HttpClient, client),
+      NodeCrypto.layer,
+    ]),
+  );
+});
+
 it.effect("reads a management key from its secret provider", () => {
   const authorizations: Array<string | undefined> = [];
   const keySource = (reference: string) => ({
@@ -284,6 +342,9 @@ it.effect("keeps an account's last good reading when the hub's next read of it i
     expect(yield* read).toMatchObject({ windows: [], unavailable: { reason: "probeFailed" } });
   }).pipe(
     Effect.provide([
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({ T3CODE_CLIPROXY_ALLOWED_PROVIDERS: "codex" }),
+      ),
       ServerSettings.layerTest({
         usageLimitSources: {
           [UsageLimitSourceId.make("hub")]: {
@@ -573,6 +634,63 @@ it.effect("forceRefreshHttp requires HTTPS off loopback and a non-empty auth key
             kind: "http",
             url: "http://127.0.0.1:8787/v1",
             managementKey: "local-secret",
+            enabled: true,
+          },
+        },
+      }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(HttpClient.HttpClient, client),
+      NodeCrypto.layer,
+    ]),
+  );
+});
+
+it.effect("GET readSource refuses non-loopback plain HTTP when a management key is set", () => {
+  const seenUrls: Array<string> = [];
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      seenUrls.push(url.href);
+      return HttpClientResponse.fromWeb(request, Response.json({ version: 1, accounts: [] }));
+    }),
+  );
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    const snapshots = yield* sources.current;
+    const byId = Object.fromEntries(snapshots.map((s) => [s.id, s]));
+    expect(byId["remote-http-with-key"]?.error).toBe(
+      "Non-loopback HTTP quota sources with a management key require HTTPS.",
+    );
+    expect(byId["loopback-http-with-key"]?.error).toBeUndefined();
+    expect(byId["remote-https-with-key"]?.error).toBeUndefined();
+    expect(seenUrls).toEqual(["http://127.0.0.1:8787/v1", "https://remote-ok.test/v1"]);
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({
+        usageLimitSources: {
+          [UsageLimitSourceId.make("remote-http-with-key")]: {
+            kind: "http",
+            url: "http://remote-bad.test/v1",
+            managementKey: "cleartext-secret",
+            enabled: true,
+          },
+          [UsageLimitSourceId.make("loopback-http-with-key")]: {
+            kind: "http",
+            url: "http://127.0.0.1:8787/v1",
+            managementKey: "local-secret",
+            enabled: true,
+          },
+          [UsageLimitSourceId.make("remote-https-with-key")]: {
+            kind: "http",
+            url: "https://remote-ok.test/v1",
+            managementKey: "https-secret",
             enabled: true,
           },
         },

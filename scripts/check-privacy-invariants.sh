@@ -36,7 +36,7 @@ if grep -q "isHostedStaticApp() ? true" apps/web/src/cloud/publicConfig.ts; then
   fail "apps/web/src/cloud/publicConfig.ts must not enable relay telemetry by default"
 fi
 
-# 6. Mobile crash reports & connection traces must default to opt-in (=== true), never opt-out (!== false).
+# 6. Mobile crash reports & connection traces must default to opt-in (=== true) and fail closed.
 for f in \
   apps/mobile/src/features/observability/observe.ts \
   apps/mobile/src/features/observability/diagnosticsSetting.ts \
@@ -46,8 +46,14 @@ for f in \
     fail "$f must use opt-in (=== true) rather than opt-out (!== false)"
   fi
 done
+if ! grep -q "dispatchingEnabled: false" apps/mobile/src/features/observability/observe.ts; then
+  fail "apps/mobile/src/features/observability/observe.ts must force dispatchingEnabled: false synchronously at startup"
+fi
 
-# 7. /refresh endpoint must require HTTPS off loopback and a non-empty auth key.
+# 7. HTTP quota sources must not send credentials over non-loopback HTTP on GET or POST /refresh.
+if ! grep -q "managementKey.length > 0 && url.protocol !== \"https:\" && !isLoopbackHost(url.hostname)" apps/server/src/usage/UsageLimitSources.ts; then
+  fail "apps/server/src/usage/UsageLimitSources.ts must reject non-loopback HTTP GET with managementKey"
+fi
 if ! grep -q "url.protocol !== \"https:\" && !isLoopbackHost(url.hostname)" apps/server/src/usage/UsageLimitSources.ts; then
   fail "apps/server/src/usage/UsageLimitSources.ts must reject non-loopback HTTP on /refresh"
 fi
@@ -55,7 +61,15 @@ if ! grep -q "if (managementKey.length === 0) return;" apps/server/src/usage/Usa
   fail "apps/server/src/usage/UsageLimitSources.ts must reject empty managementKey on /refresh"
 fi
 
-# 8. ClaudeDriver.consumeResetCredit must re-verify live usageAccess before redemption.
+# 8. Unofficial CLIProxyAPI adapters must use an explicit opt-in allowlist (fail-closed).
+if grep -q "T3CODE_CLIPROXY_DISABLED_PROVIDERS" apps/server/src/usage/cliproxyApi.ts; then
+  fail "apps/server/src/usage/cliproxyApi.ts must not use fail-open T3CODE_CLIPROXY_DISABLED_PROVIDERS"
+fi
+if ! grep -q "T3CODE_CLIPROXY_ALLOWED_PROVIDERS" apps/server/src/usage/cliproxyApi.ts; then
+  fail "apps/server/src/usage/cliproxyApi.ts must require explicit T3CODE_CLIPROXY_ALLOWED_PROVIDERS opt-in"
+fi
+
+# 9. ClaudeDriver.consumeResetCredit must re-verify live usageAccess before redemption.
 if ! grep -q "if (!(yield\* usageAccess)) return \"noCredit\"" apps/server/src/provider/Drivers/ClaudeDriver.ts; then
   fail "apps/server/src/provider/Drivers/ClaudeDriver.ts must re-verify usageAccess before redeeming"
 fi

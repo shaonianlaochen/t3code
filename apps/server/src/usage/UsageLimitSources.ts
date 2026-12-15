@@ -147,6 +147,17 @@ export const make = Effect.gen(function* () {
     PubSub.shutdown,
   );
 
+  const isLoopbackHost = (hostname: string): boolean => {
+    const normalized = hostname.trim().toLowerCase();
+    return (
+      normalized === "localhost" ||
+      normalized === "127.0.0.1" ||
+      normalized === "::1" ||
+      normalized === "[::1]" ||
+      /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(normalized)
+    );
+  };
+
   const readSource = Effect.fn("UsageLimitSources.readSource")(function* (
     id: UsageLimitSourceId,
     config: UsageLimitSourceConfig,
@@ -172,6 +183,14 @@ export const make = Effect.gen(function* () {
       }
       if (typeof config.managementKey !== "string" && !managementKey) {
         return { ...base, accounts: [], error: "Could not resolve the quota source token." };
+      }
+      // Never send bearer credentials in cleartext over non-loopback HTTP.
+      if (managementKey.length > 0 && url.protocol !== "https:" && !isLoopbackHost(url.hostname)) {
+        return {
+          ...base,
+          accounts: [],
+          error: "Non-loopback HTTP quota sources with a management key require HTTPS.",
+        };
       }
       const request = HttpClientRequest.get(url).pipe(
         HttpClientRequest.setHeader("Accept", "application/json"),
@@ -236,17 +255,6 @@ export const make = Effect.gen(function* () {
     );
     yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
   }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
-
-  const isLoopbackHost = (hostname: string): boolean => {
-    const normalized = hostname.trim().toLowerCase();
-    return (
-      normalized === "localhost" ||
-      normalized === "127.0.0.1" ||
-      normalized === "::1" ||
-      normalized === "[::1]" ||
-      /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(normalized)
-    );
-  };
 
   const triggerHttpRefresh = Effect.fn("UsageLimitSources.triggerHttpRefresh")(function* (
     config: UsageLimitSourceConfig,

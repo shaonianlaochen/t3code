@@ -61,6 +61,7 @@ function fixture(
     upstream?: (request: RequestBody) => { status: number; body: unknown };
     cooldownStatus?: number;
     models?: (name: string) => Response;
+    allowedProviders?: string | null;
   } = {},
 ) {
   const requests: Array<{ path: string; body?: RequestBody }> = [];
@@ -121,11 +122,19 @@ function fixture(
       );
     }),
   );
+  const allowlistLayer =
+    options.allowedProviders === null
+      ? ConfigProvider.layer(ConfigProvider.fromUnknown({}))
+      : ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            T3CODE_CLIPROXY_ALLOWED_PROVIDERS: options.allowedProviders ?? "codex,claude,xai",
+          }),
+        );
   return {
     requests,
     api: makeCliproxyApi.pipe(
       Effect.provideService(HttpClient.HttpClient, http),
-      Effect.provide(NodeCrypto.layer),
+      Effect.provide([NodeCrypto.layer, allowlistLayer]),
     ),
   };
 }
@@ -652,9 +661,30 @@ describe("CLIProxyAPI built-in management API", () => {
     }),
   );
 
-  it.effect("skips hub providers disabled via T3CODE_CLIPROXY_DISABLED_PROVIDERS", () =>
+  it.effect("fails closed by default when T3CODE_CLIPROXY_ALLOWED_PROVIDERS is unset", () =>
     Effect.gen(function* () {
       const test = fixture({
+        allowedProviders: null,
+        accounts: [
+          { id: "claude.json", auth_index: "c1", provider: "claude", email: "c@example.com" },
+          { id: "codex.json", auth_index: "x1", provider: "codex", email: "x@example.com" },
+          { id: "xai.json", auth_index: "g1", provider: "xai", email: "g@example.com" },
+        ],
+      });
+      const api = yield* test.api;
+      const result = yield* api.readAccounts(config);
+      expect(result.accounts).toEqual([]);
+      expect(result.unreadProviders).toEqual(["claude", "codex", "xai"]);
+      expect(test.requests.filter((r) => r.path.endsWith("/api-call"))).toHaveLength(0);
+      const consumeResult = yield* api.consume(config, "codex.json", "credit").pipe(Effect.result);
+      expect(consumeResult._tag).toBe("Failure");
+    }),
+  );
+
+  it.effect("runs only hub providers explicitly listed in T3CODE_CLIPROXY_ALLOWED_PROVIDERS", () =>
+    Effect.gen(function* () {
+      const test = fixture({
+        allowedProviders: "codex",
         accounts: [
           { id: "claude.json", auth_index: "c1", provider: "claude", email: "c@example.com" },
           { id: "codex.json", auth_index: "x1", provider: "codex", email: "x@example.com" },
@@ -662,17 +692,8 @@ describe("CLIProxyAPI built-in management API", () => {
       });
       const api = yield* test.api;
       const result = yield* api.readAccounts(config);
-      expect(result.accounts).toEqual([]);
-      expect(result.unreadProviders).toEqual(["claude", "codex"]);
-      expect(test.requests.filter((r) => r.path.endsWith("/api-call"))).toHaveLength(0);
-      const consumeResult = yield* api.consume(config, "codex.json", "credit").pipe(Effect.result);
-      expect(consumeResult._tag).toBe("Failure");
-    }).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromUnknown({ T3CODE_CLIPROXY_DISABLED_PROVIDERS: "claude,codex" }),
-        ),
-      ),
-    ),
+      expect(result.accounts.map((a) => a.id)).toEqual(["codex.json"]);
+      expect(result.unreadProviders).toEqual(["claude"]);
+    }),
   );
 });
