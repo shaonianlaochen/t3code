@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
@@ -649,5 +650,29 @@ describe("CLIProxyAPI built-in management API", () => {
       expect(result._tag).toBe("Failure");
       expect(test.requests).toHaveLength(1);
     }),
+  );
+
+  it.effect("skips hub providers disabled via T3CODE_CLIPROXY_DISABLED_PROVIDERS", () =>
+    Effect.gen(function* () {
+      const test = fixture({
+        accounts: [
+          { id: "claude.json", auth_index: "c1", provider: "claude", email: "c@example.com" },
+          { id: "codex.json", auth_index: "x1", provider: "codex", email: "x@example.com" },
+        ],
+      });
+      const api = yield* test.api;
+      const result = yield* api.readAccounts(config);
+      expect(result.accounts).toEqual([]);
+      expect(result.unreadProviders).toEqual(["claude", "codex"]);
+      expect(test.requests.filter((r) => r.path.endsWith("/api-call"))).toHaveLength(0);
+      const consumeResult = yield* api.consume(config, "codex.json", "credit").pipe(Effect.result);
+      expect(consumeResult._tag).toBe("Failure");
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ T3CODE_CLIPROXY_DISABLED_PROVIDERS: "claude,codex" }),
+        ),
+      ),
+    ),
   );
 });

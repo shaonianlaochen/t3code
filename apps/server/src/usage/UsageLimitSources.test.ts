@@ -523,3 +523,65 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
     expect(yield* Fiber.join(stalled)).toBeNull();
   }),
 );
+
+it.effect("forceRefreshHttp requires HTTPS off loopback and a non-empty auth key", () => {
+  const posts: Array<{ url: string; authorization: string | undefined }> = [];
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      if (request.method === "POST") {
+        posts.push({ url: url.href, authorization: request.headers.authorization });
+        return HttpClientResponse.fromWeb(request, Response.json({ ok: true }));
+      }
+      return HttpClientResponse.fromWeb(request, Response.json({ version: 1, accounts: [] }));
+    }),
+  );
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.forceRefreshHttp;
+    expect(posts).toEqual([
+      { url: "https://remote-ok.test/refresh", authorization: "Bearer remote-secret" },
+      { url: "http://127.0.0.1:8787/refresh", authorization: "Bearer local-secret" },
+    ]);
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({
+        usageLimitSources: {
+          [UsageLimitSourceId.make("remote-http-rejected")]: {
+            kind: "http",
+            url: "http://remote-bad.test/v1",
+            managementKey: "secret",
+            enabled: true,
+          },
+          [UsageLimitSourceId.make("loopback-empty-key-rejected")]: {
+            kind: "http",
+            url: "http://127.0.0.1:8788/v1",
+            managementKey: "",
+            enabled: true,
+          },
+          [UsageLimitSourceId.make("remote-https-ok")]: {
+            kind: "http",
+            url: "https://remote-ok.test/v1",
+            managementKey: "remote-secret",
+            enabled: true,
+          },
+          [UsageLimitSourceId.make("loopback-http-ok")]: {
+            kind: "http",
+            url: "http://127.0.0.1:8787/v1",
+            managementKey: "local-secret",
+            enabled: true,
+          },
+        },
+      }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(HttpClient.HttpClient, client),
+      NodeCrypto.layer,
+    ]),
+  );
+});

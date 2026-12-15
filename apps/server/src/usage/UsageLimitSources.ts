@@ -237,24 +237,34 @@ export const make = Effect.gen(function* () {
     yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
   }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
 
+  const isLoopbackHost = (hostname: string): boolean => {
+    const normalized = hostname.trim().toLowerCase();
+    return (
+      normalized === "localhost" ||
+      normalized === "127.0.0.1" ||
+      normalized === "::1" ||
+      normalized === "[::1]" ||
+      /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(normalized)
+    );
+  };
+
   const triggerHttpRefresh = Effect.fn("UsageLimitSources.triggerHttpRefresh")(function* (
     config: UsageLimitSourceConfig,
   ) {
     if (config.kind !== "http") return;
     const url = URL.parse(config.url);
     if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return;
+    // State-mutating refresh requires HTTPS off loopback and a non-empty auth key.
+    if (url.protocol !== "https:" && !isLoopbackHost(url.hostname)) return;
     const managementKey = yield* readManagementKey(config);
-    if (typeof config.managementKey !== "string" && !managementKey) return;
+    if (managementKey.length === 0) return;
     const refreshUrl = new URL("/refresh", url.origin);
     const request = HttpClientRequest.post(refreshUrl).pipe(
       HttpClientRequest.setHeader("Accept", "application/json"),
+      HttpClientRequest.setHeader("Authorization", `Bearer ${managementKey}`),
     );
     yield* http
-      .execute(
-        managementKey
-          ? request.pipe(HttpClientRequest.setHeader("Authorization", `Bearer ${managementKey}`))
-          : request,
-      )
+      .execute(request)
       .pipe(
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
         Effect.timeout("30 seconds"),

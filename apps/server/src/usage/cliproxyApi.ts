@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";
+import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -460,6 +461,20 @@ export const makeCliproxyApi = Effect.gen(function* () {
     return { id: account.id, driver: provider.driver, ...reading };
   });
 
+  const disabledCliproxyProviders = Config.String("T3CODE_CLIPROXY_DISABLED_PROVIDERS").pipe(
+    Config.withDefault(""),
+    Config.map(
+      (raw) =>
+        new Set(
+          raw
+            .split(",")
+            .map((entry) => entry.trim().toLowerCase())
+            .filter((entry) => entry.length > 0),
+        ) as ReadonlySet<string>,
+    ),
+    Effect.orElseSucceed(() => new Set<string>() as ReadonlySet<string>),
+  );
+
   const readAccounts = Effect.fn("CliproxyApi.readAccounts")(function* (
     hub: CliproxyHub,
   ): Effect.fn.Return<
@@ -469,6 +484,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
     },
     UsageLimitSourceError
   > {
+    const disabledProviders = yield* disabledCliproxyProviders;
     const accounts = yield* authFiles(hub).pipe(
       Effect.mapError((error) =>
         isUsageLimitSourceError(error)
@@ -477,13 +493,17 @@ export const makeCliproxyApi = Effect.gen(function* () {
       ),
     );
     const readable = accounts.flatMap((account) => {
+      if (disabledProviders.has(account.provider.trim().toLowerCase())) return [];
       const provider = HUB_PROVIDERS.get(account.provider);
       return provider && !account.disabled ? [{ account, provider }] : [];
     });
     const unreadProviders = [
       ...new Set(
         accounts.flatMap((account) =>
-          account.disabled || HUB_PROVIDERS.has(account.provider) || !account.provider.trim()
+          account.disabled ||
+          (HUB_PROVIDERS.has(account.provider) &&
+            !disabledProviders.has(account.provider.trim().toLowerCase())) ||
+          !account.provider.trim()
             ? []
             : [account.provider.trim()],
         ),
@@ -523,6 +543,11 @@ export const makeCliproxyApi = Effect.gen(function* () {
     creditId: string,
   ): Effect.fn.Return<ProviderConsumeResetCreditResult, UsageLimitSourceError> {
     const operation = Effect.gen(function* () {
+      if ((yield* disabledCliproxyProviders).has("codex")) {
+        return yield* new UsageLimitSourceError({
+          detail: "The Codex hub adapter is disabled by policy.",
+        });
+      }
       const account = (yield* authFiles(hub)).find((account) => account.id === accountId);
       if (!account || account.disabled || account.provider !== "codex") {
         return yield* new UsageLimitSourceError({
