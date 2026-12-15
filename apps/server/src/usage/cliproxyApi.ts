@@ -13,7 +13,13 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientError,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
 
 import {
   GROK_USAGE_URL,
@@ -24,6 +30,7 @@ import { codexPlanLabel } from "../provider/CodexProvider.ts";
 import { codexRateLimitsToLimits } from "../provider/codexUsageLimits.ts";
 import { claudeUsageResponseToLimits } from "../provider/claudeUsageLimits.ts";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
+import { isLoopbackHost } from "./loopbackHost.ts";
 
 /** A hub with its management key already read from wherever the setting keeps it. */
 export interface CliproxyHub {
@@ -383,14 +390,23 @@ export const makeCliproxyApi = Effect.gen(function* () {
     path: string,
     body?: unknown,
   ) {
-    const url = yield* Effect.try({
-      try: () => {
-        const base = new URL(hub.url);
-        // Users often paste the hub's web panel URL, which ends in management.html.
-        base.pathname = base.pathname.replace(/(\/management\.html)?\/?$/i, "/");
-        return new URL(`v0/management/${path}`, base).toString();
-      },
-      catch: () => new UsageLimitSourceError({ detail: "The hub URL is not valid." }),
+    const url = yield* Effect.gen(function* () {
+      const base = yield* Effect.try({
+        try: () => new URL(hub.url),
+        catch: () => new UsageLimitSourceError({ detail: "The hub URL is not valid." }),
+      });
+      if (!/^https?:$/.test(base.protocol)) {
+        return yield* new UsageLimitSourceError({ detail: "The hub URL is not valid." });
+      }
+      // Management credentials must not traverse off-loopback cleartext HTTP.
+      if (base.protocol !== "https:" && !isLoopbackHost(base.hostname)) {
+        return yield* new UsageLimitSourceError({
+          detail: "Non-loopback HTTP hub management requires HTTPS.",
+        });
+      }
+      // Users often paste the hub's web panel URL, which ends in management.html.
+      base.pathname = base.pathname.replace(/(\/management\.html)?\/?$/i, "/");
+      return new URL(`v0/management/${path}`, base).toString();
     });
     const request = (
       body === undefined ? HttpClientRequest.get(url) : HttpClientRequest.post(url)
@@ -398,6 +414,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
     const response = yield* client
       .execute(body === undefined ? request : request.pipe(HttpClientRequest.bodyJsonUnsafe(body)))
       .pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
         Effect.flatMap(HttpClientResponse.filterStatusOk),
         Effect.flatMap((response) => response.json),
         Effect.timeout("15 seconds"),

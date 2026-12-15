@@ -68,6 +68,12 @@ fi
 if ! grep -q "T3CODE_CLIPROXY_ALLOWED_PROVIDERS" apps/server/src/usage/cliproxyApi.ts; then
   fail "apps/server/src/usage/cliproxyApi.ts must require explicit T3CODE_CLIPROXY_ALLOWED_PROVIDERS opt-in"
 fi
+if ! grep -q "Non-loopback HTTP hub management requires HTTPS." apps/server/src/usage/cliproxyApi.ts; then
+  fail "apps/server/src/usage/cliproxyApi.ts management API must reject non-loopback plain HTTP"
+fi
+if ! grep -q 'Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" })' apps/server/src/usage/cliproxyApi.ts; then
+  fail "apps/server/src/usage/cliproxyApi.ts management API must reject redirects"
+fi
 
 # 9. ClaudeDriver.consumeResetCredit must re-verify live usageAccess before redemption.
 if ! grep -q "if (!(yield\* usageAccess)) return \"noCredit\"" apps/server/src/provider/Drivers/ClaudeDriver.ts; then

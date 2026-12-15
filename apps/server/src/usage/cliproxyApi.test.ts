@@ -1,16 +1,17 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 
 import { makeCliproxyApi } from "./cliproxyApi.ts";
 
 const config = {
   kind: "cliproxy",
-  url: "http://hub.test:8317",
+  url: "http://127.0.0.1:8317",
   managementKey: "management-secret",
   enabled: true,
 } as const;
@@ -65,8 +66,10 @@ function fixture(
   } = {},
 ) {
   const requests: Array<{ path: string; body?: RequestBody }> = [];
-  const http = HttpClient.make((request) =>
+  const redirects: Array<string | undefined> = [];
+  const http = HttpClient.make((request, _url, _signal, fiber) =>
     Effect.sync(() => {
+      redirects.push(Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit)?.redirect);
       expect(request.headers.authorization).toBe("Bearer management-secret");
       const path = new URL(request.url).pathname;
       const body =
@@ -132,6 +135,7 @@ function fixture(
         );
   return {
     requests,
+    redirects,
     api: makeCliproxyApi.pipe(
       Effect.provideService(HttpClient.HttpClient, http),
       Effect.provide([NodeCrypto.layer, allowlistLayer]),
@@ -694,6 +698,41 @@ describe("CLIProxyAPI built-in management API", () => {
       const result = yield* api.readAccounts(config);
       expect(result.accounts.map((a) => a.id)).toEqual(["codex.json"]);
       expect(result.unreadProviders).toEqual(["claude"]);
+    }),
+  );
+
+  it.effect("rejects non-loopback plain HTTP hub management reads and redemptions", () =>
+    Effect.gen(function* () {
+      const test = fixture({
+        accounts: [
+          { id: "codex.json", auth_index: "a", provider: "codex", email: "x@example.com" },
+        ],
+      });
+      const api = yield* test.api;
+      const remoteHttp = { ...config, url: "http://hub.example.test:8317" };
+      const readError = yield* Effect.flip(api.readAccounts(remoteHttp));
+      expect(readError.detail).toBe("Non-loopback HTTP hub management requires HTTPS.");
+      const consumeResult = yield* api
+        .consume(remoteHttp, "codex.json", "credit")
+        .pipe(Effect.result);
+      expect(consumeResult._tag).toBe("Failure");
+      if (consumeResult._tag === "Failure") {
+        expect(consumeResult.failure).toMatchObject({
+          detail: "Non-loopback HTTP hub management requires HTTPS.",
+        });
+      }
+      expect(test.requests).toHaveLength(0);
+    }),
+  );
+
+  it.effect("disables redirects on management requests", () =>
+    Effect.gen(function* () {
+      const test = fixture();
+      const api = yield* test.api;
+      yield* api.readAccounts(config);
+      yield* api.consume(config, "first.json", "credit");
+      expect(test.redirects.length).toBeGreaterThan(0);
+      expect(test.redirects.every((redirect) => redirect === "error")).toBe(true);
     }),
   );
 });
