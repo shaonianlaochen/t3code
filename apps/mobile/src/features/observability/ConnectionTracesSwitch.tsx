@@ -5,32 +5,13 @@ import { useState } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AppText as Text } from "../../components/ui/AppText";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
-import { setConnectionTracesEnabled } from "./diagnosticsSetting";
+import { saveConnectionTracesPreference } from "./diagnosticsSetting";
 import { resolveTracingConfig } from "./tracing";
 
 /** False in builds without relay tracing configured, where there is nothing to turn off. */
 export const connectionTracesAvailable = resolveTracingConfig() !== null;
-
-// Shared by every switch, so a save that finishes after a newer change cannot turn sending back on.
-let latestChange = 0;
-
-/** Sending stops before the save and starts only after it, unless a newer change came since. */
-async function applyConnectionTracesChange(
-  value: boolean,
-  save: () => Promise<{ readonly _tag: string; readonly cause?: unknown }>,
-) {
-  const sequence = ++latestChange;
-  if (!value) setConnectionTracesEnabled(false);
-  const result = await save();
-  if (sequence !== latestChange) return;
-  if (result._tag === "Failure") {
-    console.warn("[diagnostics] could not save the connection traces setting", result.cause);
-    if (!value) setConnectionTracesEnabled(true);
-    return;
-  }
-  if (value) setConnectionTracesEnabled(true);
-}
 
 /** The phone's T3 Connect connection traces, separate from crash reports. */
 export function ConnectionTracesSwitch() {
@@ -38,6 +19,7 @@ export function ConnectionTracesSwitch() {
   const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
   // One change at a time, so a slow save never turns sending back on after a later opt-out.
   const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const gt = useGT();
   const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
   const enabled = AsyncResult.isSuccess(preferences)
@@ -46,18 +28,29 @@ export function ConnectionTracesSwitch() {
 
   const change = (value: boolean) => {
     setSaving(true);
-    void applyConnectionTracesChange(value, () =>
+    setSaveFailed(false);
+    void saveConnectionTracesPreference(value, () =>
       savePreferences({ connectionTracesEnabled: value }),
-    ).finally(() => setSaving(false));
+    ).then((saved) => {
+      setSaveFailed(!saved);
+      setSaving(false);
+    });
   };
 
   return (
-    <SettingsSwitchRow
-      icon="point.3.connected.trianglepath.dotted"
-      label={gt("Send connection traces")}
-      disabled={!ready || saving}
-      value={enabled}
-      onValueChange={change}
-    />
+    <>
+      <SettingsSwitchRow
+        icon="point.3.connected.trianglepath.dotted"
+        label={gt("Send connection traces")}
+        disabled={!ready || saving}
+        value={enabled}
+        onValueChange={change}
+      />
+      {saveFailed ? (
+        <Text className="px-2 text-sm text-foreground-muted">
+          {gt("Could not save this setting. Traces are off for this session. Try again.")}
+        </Text>
+      ) : null}
+    </>
   );
 }

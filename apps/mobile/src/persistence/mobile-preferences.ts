@@ -163,8 +163,6 @@ export interface Preferences {
   readonly codeFontSize?: number | null;
   readonly codeWordBreak?: boolean;
   readonly mathRenderingEnabled?: boolean;
-  /** Unset means off: crash reports are sent only when the user opts in. */
-  readonly crashReportsEnabled?: boolean;
   /** Unset means off: connection traces are sent only when the user opts in. */
   readonly connectionTracesEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
@@ -268,7 +266,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     codeFontSize?: number | null;
     codeWordBreak?: boolean;
     mathRenderingEnabled?: boolean;
-    crashReportsEnabled?: boolean;
     connectionTracesEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
@@ -378,9 +375,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.codeWordBreak === "boolean") preferences.codeWordBreak = parsed.codeWordBreak;
   if (typeof parsed.mathRenderingEnabled === "boolean")
     preferences.mathRenderingEnabled = parsed.mathRenderingEnabled;
-  if (typeof parsed.crashReportsEnabled === "boolean") {
-    preferences.crashReportsEnabled = parsed.crashReportsEnabled;
-  }
   if (typeof parsed.connectionTracesEnabled === "boolean") {
     preferences.connectionTracesEnabled = parsed.connectionTracesEnabled;
   }
@@ -540,7 +534,9 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       !("payload" in parsed) ||
       typeof parsed.payload !== "string" ||
       !("updatedAt" in parsed) ||
-      typeof parsed.updatedAt !== "number"
+      typeof parsed.updatedAt !== "number" ||
+      !Number.isSafeInteger(parsed.updatedAt) ||
+      parsed.updatedAt < 0
     ) {
       return null;
     }
@@ -618,6 +614,19 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
     const storedPreferences = Option.isSome(storedJson)
       ? parsePayload(storedJson.value.payload)
       : null;
+    // A newer opt-out may live in either store. Never heal one from an uncertain
+    // grant, or an unrelated preference write can make the old grant permanent.
+    const uncertain =
+      !databaseAvailable ||
+      fallbackResult._tag === "Failure" ||
+      (fallbackJson !== null && fallback === null) ||
+      (Option.isSome(storedJson) &&
+        (storedPreferences === null ||
+          !Number.isSafeInteger(storedJson.value.updatedAt) ||
+          storedJson.value.updatedAt < 0 ||
+          (fallback?.updatedAt === storedJson.value.updatedAt &&
+            fallback.preferences.connectionTracesEnabled !==
+              storedPreferences.connectionTracesEnabled)));
     const fallbackIsNewer =
       fallback !== null &&
       (storedPreferences === null ||
@@ -627,11 +636,11 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
     if (fallbackIsNewer) {
       parsed = fallback.preferences;
       yield* Ref.update(lastUpdatedAt, (last) => Math.max(last, fallback.updatedAt));
-      if (databaseAvailable) yield* saveJson(fallback.payload, fallback.updatedAt);
+      if (!uncertain) yield* saveJson(fallback.payload, fallback.updatedAt);
     } else if (storedPreferences !== null && Option.isSome(storedJson)) {
       parsed = storedPreferences;
       yield* Ref.update(lastUpdatedAt, (last) => Math.max(last, storedJson.value.updatedAt));
-      if (fallbackJson !== null) {
+      if (fallbackJson !== null && !uncertain) {
         yield* secureStorage
           .removeItem(PREFERENCES_FALLBACK_KEY)
           .pipe(
@@ -648,7 +657,7 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       const legacyJson = yield* secureStorage.getItem(PREFERENCES_KEY);
       const legacyPreferences = parsePayload(legacyJson);
       parsed = legacyPreferences;
-      if (legacyJson !== null && legacyPreferences !== null && databaseAvailable) {
+      if (legacyJson !== null && legacyPreferences !== null && !uncertain) {
         yield* saveJson(legacyJson);
         yield* secureStorage
           .removeItem(PREFERENCES_KEY)
@@ -662,7 +671,8 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       }
     }
 
-    return parsed === null ? {} : sanitizePreferences(parsed);
+    const preferences = parsed === null ? {} : sanitizePreferences(parsed);
+    return uncertain ? { ...preferences, connectionTracesEnabled: false } : preferences;
   });
 
   const load = lock

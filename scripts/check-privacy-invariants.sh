@@ -36,18 +36,30 @@ if grep -q "isHostedStaticApp() ? true" apps/web/src/cloud/publicConfig.ts; then
   fail "apps/web/src/cloud/publicConfig.ts must not enable relay telemetry by default"
 fi
 
-# 6. Mobile crash reports & connection traces must default to opt-in (=== true) and fail closed.
-for f in \
-  apps/mobile/src/features/observability/observe.ts \
-  apps/mobile/src/features/observability/diagnosticsSetting.ts \
-  apps/mobile/src/features/observability/ConnectionTracesSwitch.tsx \
-  apps/mobile/src/features/diagnostics/SettingsDiagnosticsRouteScreen.tsx; do
-  if grep -qE "(crashReportsEnabled|connectionTracesEnabled) !== false" "$f"; then
-    fail "$f must use opt-in (=== true) rather than opt-out (!== false)"
+# 6. No Observe SDK, legacy worker, or crash ingest endpoint in the mobile client.
+observe='expo-observe|expo-app-metrics|expo[./]modules[./](observe|appmetrics)|ObservabilityBackgroundWorker|eas-observe-dispatch|/v1/mobile/observe|observe\.invalid'
+if git grep --untracked -lE "$observe" -- apps/mobile pnpm-lock.yaml; then
+  fail "Mobile crash uploader or native dependency reintroduced"
+else
+  [[ $? == 1 ]] || fail "Mobile source scan failed"
+fi
+if grep -q 'connectionTracesEnabled !== false' apps/mobile/src/features/observability/{diagnosticsSetting.ts,ConnectionTracesSwitch.tsx}; then
+  fail "Mobile connection traces must require explicit consent"
+fi
+
+# Optional built APK. Check every DEX and bundled asset, without extracting untrusted paths.
+if (( $# )); then
+  apk=$1
+  unzip -tq "$apk" >/dev/null || { echo "Invalid APK" >&2; exit 1; }
+  entries=$(unzip -Z1 "$apk")
+  grep -qx 'AndroidManifest\.xml' <<<"$entries" || fail "Missing AndroidManifest.xml"
+  grep -qx 'classes\.dex' <<<"$entries" || fail "Missing classes.dex"
+  if unzip -p "$apk" | LC_ALL=C grep -aE "$observe" >/dev/null; then
+    fail "Observe or legacy dispatch markers found in APK"
+  else
+    status=("${PIPESTATUS[@]}")
+    [[ ${status[0]} == 0 && ${status[1]} == 1 ]] || fail "APK scan failed"
   fi
-done
-if ! grep -q "dispatchingEnabled: false" apps/mobile/src/features/observability/observe.ts; then
-  fail "apps/mobile/src/features/observability/observe.ts must force dispatchingEnabled: false synchronously at startup"
 fi
 
 # 7. HTTP quota sources must not send credentials over non-loopback HTTP on GET or POST /refresh.
@@ -85,4 +97,5 @@ if [ "$bad" -ne 0 ]; then
   exit 1
 fi
 
-echo "PASS: all S2 privacy and security invariants verified."
+echo "PASS: S2 static privacy checks"
+if (( $# )); then echo "PASS: APK scan"; fi
