@@ -134,8 +134,9 @@ export const layer = Layer.effect(
     if (!T3_CONNECT_INCLUDED) {
       return EnvironmentSigningKey.of({
         publicKey: "",
-        sign: ({ typ }) =>
+        sign: Effect.fn("EnvironmentSigningKey.sign")(({ typ }) =>
           Effect.fail(new RelayJwtError({ operation: "sign", typ, cause: "Connect unavailable" })),
+        ),
       });
     }
     const secrets = yield* ServerSecretStore.ServerSecretStore;

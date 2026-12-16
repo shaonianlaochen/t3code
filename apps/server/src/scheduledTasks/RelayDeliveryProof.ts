@@ -36,7 +36,10 @@ export class RelayDeliveryProof extends Context.Service<
 >()("t3/scheduledTasks/RelayDeliveryProof") {}
 
 const make = Effect.gen(function* () {
-  if (!T3_CONNECT_INCLUDED) return RelayDeliveryProof.of({ verify: () => Effect.succeedNone });
+  if (!T3_CONNECT_INCLUDED)
+    return RelayDeliveryProof.of({
+      verify: Effect.fn("RelayDeliveryProof.verify")(() => Effect.succeedNone),
+    });
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const signature = yield* Signature.Signature;

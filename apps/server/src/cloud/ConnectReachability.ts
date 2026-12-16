@@ -257,19 +257,15 @@ const make = Effect.gen(function* () {
   if (!T3_CONNECT_INCLUDED) {
     return ConnectReachability.of({
       latest: Effect.succeedNone,
-      check: Clock.currentTimeMillis.pipe(
-        Effect.map((now) =>
-          classifyReachability(
-            {
-              managedTunnelConfigured: false,
-              connector: null,
-              endpoint: null,
-              edgeReachable: null,
-              exitNode: null,
-            },
-            new Date(now).toISOString(),
-          ),
-        ),
+      check: DateTime.now.pipe(
+        Effect.map((now): EnvironmentConnectReachability => ({
+          status: "unreachable",
+          checkedAt: DateTime.formatIso(now),
+          cause: "not_linked",
+          reason: "T3 Connect is unavailable in this build.",
+          fix: "Pair using a direct address.",
+          hint: null,
+        })),
       ),
     });
   }

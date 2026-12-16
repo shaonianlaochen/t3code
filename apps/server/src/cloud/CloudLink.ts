@@ -517,10 +517,11 @@ const make = Effect.gen(function* () {
   if (!T3_CONNECT_INCLUDED) {
     const unavailable = () =>
       Effect.fail(new CloudLinkInternalError({ operation: "connect-unavailable" }));
+    const notStarted = Effect.fn("CloudLink.notStarted")(() => Effect.succeed(false));
     return CloudLink.of({
       linkProof: unavailable,
       applyRelayConfig: unavailable,
-      linkState: () =>
+      linkState: Effect.fn("CloudLink.linkState")(() =>
         Effect.succeed({
           linked: false,
           linkRevoked: false,
@@ -531,16 +532,21 @@ const make = Effect.gen(function* () {
           publishAgentActivity: false,
           holdWebhooksWhileOffline: false,
         }),
+      ),
       unlink: unavailable,
       updatePreferences: unavailable,
       updateLiveActivityPreference: unavailable,
       answerHealthRequest: unavailable,
       mintCredential: unavailable,
-      reconcileDesiredLinkIfStillDesired: () => Effect.succeed(null),
-      registerManagedTunnelRecovery: () => Effect.succeed({ status: "not_linked" as const }),
-      recoverManagedTunnel: () => Effect.succeed(false),
-      startManagedTunnelIfOriginConfirmed: () => Effect.succeed(false),
-      releaseManagedTunnelOnShutdown: () => Effect.succeed(false),
+      reconcileDesiredLinkIfStillDesired: Effect.fn("CloudLink.notDesired")(() =>
+        Effect.succeed(null),
+      ),
+      registerManagedTunnelRecovery: Effect.fn("CloudLink.notLinked")(() =>
+        Effect.succeed({ status: "not_linked" as const }),
+      ),
+      recoverManagedTunnel: notStarted,
+      startManagedTunnelIfOriginConfirmed: notStarted,
+      releaseManagedTunnelOnShutdown: notStarted,
     });
   }
   const secrets = yield* ServerSecretStore.ServerSecretStore;
