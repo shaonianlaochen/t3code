@@ -1,0 +1,188 @@
+M2 0.2.1 / S2 baseline / 2026-12-16 UTC / feature/personal-assistant
+https://github.com/shaonianlaochen/t3code/pull/2 merged into personal/dual-usage-limits
+11005486b75f886ca45aaefda75cef340f244571 7ef99071557da1174f3e248ced0ffa1abebef26a a1d5fdeede2c4aec2fe23ddb8d375e188db92a26 merge(assistant): sync the merged S2 privacy and security baseline
+a1d5fdeede2c4aec2fe23ddb8d375e188db92a26 bb037a56b0d65726ae5e23d23e378429c32a8592 5c1dd52519b7bde2ea6e5d14c82efaddc97c8eef Merge pull request #2 from shaonianlaochen/security/s2-privacy
+Module tree (before merge, after merge)
+90b53f5890cd51358c21cfcf11e185fa3b333a6e
+90b53f5890cd51358c21cfcf11e185fa3b333a6e
+Changes from S2 outside apps/personal-assistant-harness
+ pnpm-lock.yaml | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+Lockfile SHA-256 (S2, merged minus Harness importer)
+b981590dd7f4162c64233734f2ddac92c7c93e838e897641875da3c7121847ed  -
+b981590dd7f4162c64233734f2ddac92c7c93e838e897641875da3c7121847ed  -
+Pre-build disk
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sdb2       234G  186G   38G  84% /workspace
+overlay         234G  186G   38G  84% /
+Before updating the mobile dependency links
+FAIL: Check the installed OTA privacy patch in apps/mobile/node_modules/expo-updates/android/src/main/java/expo/modules/updates/loader/FileDownloader.kt
+FAIL: Check the installed OTA privacy patch in apps/mobile/node_modules/expo-updates/ios/EXUpdates/AppLoader/FileDownloader.swift
+Privacy invariant gate FAILED.
+Offline metadata unavailable. Retried frozen install with registry metadata.
+$ pnpm --filter @t3tools/mobile install --frozen-lockfile --prefer-offline --ignore-scripts --config.fetchRetries=1 --network-concurrency=8
+✓ Lockfile passes supply-chain policies (2203 entries in 3m 18.5s)
+Lockfile is up to date, resolution step is skipped
+Packages: +5
+Progress: resolved 5, reused 1, downloaded 0, added 5, done
+Done in 3m 20s using pnpm v12.14.0
+c3b4037d3aebfdbb888593b3228a703de5b7613fab095e2266b3647328d1c665  patches/expo-updates@58.0.22.patch
+$ bash scripts/check-privacy-invariants.sh
+PASS: S2 static privacy checks
+$ vp test run packages/shared/src/otelEnvironment.test.ts apps/server/src/cloud/relayTracing.test.ts apps/server/src/telemetry/AnalyticsService.test.ts packages/client-runtime/src/authorization/remote.test.ts packages/contracts/src/relay.test.ts apps/server/src/usage/UsageLimitSources.test.ts apps/server/src/usage/cliproxyApi.test.ts
+ Test Files  7 passed (7)
+      Tests  116 passed (116)
+   Duration  23.84s (transform 78%, import 10%, setup 8%, tests 3%)
+$ vp test run scripts/check-privacy-invariants.test.ts scripts/verify-s2-proxy.test.ts
+ Test Files  2 passed (2)
+      Tests  9 passed (9)
+   Duration  10.56s (transform 62%, setup 24%, tests 12%, import 1%)
+$ cd apps/personal-assistant-harness
+$ vp fmt --check src README.md package.json vite.config.ts && vp lint src vite.config.ts && vp run typecheck && vp run build && (cd dist && pnpm pack --pack-destination "$F")
+Rebuilt vs archived SHA-256 and extracted content. Independent demos with env -i <node> package/demo.mjs (mock only).
+Checking formatting...
+
+All matched files use the correct format.
+Finished in 158ms on 19 files using 4 threads.
+lint exit 0
+~/apps/personal-assistant-harness$ effect-tsgo tsrs --noEmit ⊘ cache disabled
+
+typecheck exit 0
+~/apps/personal-assistant-harness$ vp pack ⊘ cache disabled
+ℹ entry: src/bin.ts, src/demo.ts
+ℹ target: node24
+ℹ tsconfig: tsconfig.json
+ℹ Build start
+ℹ Cleaning 14 files
+ℹ Granting execute permission to dist/bin.mjs
+ℹ Granting execute permission to dist/demo.mjs
+ℹ dist/bin.mjs                    534.45 kB │ gzip: 133.86 kB
+ℹ dist/demo.mjs                     4.21 kB │ gzip:   1.85 kB
+ℹ dist/package-Dpv_hy_6.mjs         1.36 MB
+ℹ dist/third-party-licenses.json    6.97 kB │ gzip:   1.68 kB
+ℹ dist/package.json                 0.21 kB │ gzip:   0.16 kB
+ℹ 5 files, total: 1.91 MB
+✔ Build complete in 428ms
+
+package: @t3tools/personal-assistant-harness@0.2.1
+Tarball Contents
+bin.mjs
+data-licenses/Chinese-Open-Wordnet.txt
+data-licenses/ScallopBot.txt
+demo.mjs
+examples/mock.toml
+LICENSE
+memory/cow.txt
+package-Dpv_hy_6.mjs
+package.json
+README.md
+third-party-licenses.json
+Tarball Details
+<tmp>/t3tools-personal-assistant-harness-0.2.1.tgz
+16606d9bf102f3b03009a0fb0dda0d82db5839dd1e4da5fc7395e1d755849fa5  t3tools-personal-assistant-harness-0.2.1.tgz
+16606d9bf102f3b03009a0fb0dda0d82db5839dd1e4da5fc7395e1d755849fa5  /workspace/t3tools-personal-assistant-harness-0.2.1.tgz
+archive content identical
+v26.13.1
+[模拟 · 白璃] 我喜欢骑自行车。
+重启后恢复首轮，同一请求重放未增加轮次。
+检索「单车」命中「骑自行车」，原话与请求号一致。
+[模拟 · 白璃] 我计划周末骑车。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+v24.22.3
+[模拟 · 白璃] 我喜欢骑自行车。
+重启后恢复首轮，同一请求重放未增加轮次。
+检索「单车」命中「骑自行车」，原话与请求号一致。
+[模拟 · 白璃] 我计划周末骑车。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+$ vp run typecheck && vp run test && vp run evaluate
+~/apps/personal-assistant-harness$ effect-tsgo tsrs --noEmit ⊘ cache disabled
+
+~/apps/personal-assistant-harness$ vp test run --config ../../vite.config.ts --dir src ⊘ cache disabled
+
+ RUN  v5.1.1 /workspace/t3code-personal-assistant/apps/personal-assistant-harness
+
+
+ Test Files  1 passed (1)
+      Tests  34 passed (34)
+   Start at  19:58:40
+   Duration  10.16s (tests 96%, transform 2%, import 1%, setup 1%)
+
+
+~/apps/personal-assistant-harness$ node src/memory/evaluate.ts ⊘ cache disabled
+M5 keyword first hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 3.26 peakRSSKiB 258400
+M5 keyword warm hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 3.41 peakRSSKiB 258852
+M5 time first hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 3.90 peakRSSKiB 258852
+M5 time warm hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 3.66 peakRSSKiB 258852
+M5 hybrid first hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 7.53 peakRSSKiB 258852
+M5 hybrid warm hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 6.40 peakRSSKiB 258852
+No cross-scope or stale hits
