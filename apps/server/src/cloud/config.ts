@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   RelayManagedEndpointOrigin,
   RelayManagedEndpointRuntimeConfig,
@@ -52,6 +53,7 @@ export const readAgentActivityPublishingActive: (
   secrets: ServerSecretStore.ServerSecretStore["Service"],
 ) => Effect.Effect<boolean> = Effect.fn("config.readAgentActivityPublishingActive")(
   function* (secrets: ServerSecretStore.ServerSecretStore["Service"]) {
+    if (!T3_CONNECT_INCLUDED) return false;
     const readSecretString = (name: string) =>
       secrets
         .get(name)

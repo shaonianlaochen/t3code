@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import * as NodeNet from "node:net";
 
 import {
@@ -253,6 +254,25 @@ export class ConnectReachability extends Context.Service<
 >()("t3/cloud/ConnectReachability") {}
 
 const make = Effect.gen(function* () {
+  if (!T3_CONNECT_INCLUDED) {
+    return ConnectReachability.of({
+      latest: Effect.succeedNone,
+      check: Clock.currentTimeMillis.pipe(
+        Effect.map((now) =>
+          classifyReachability(
+            {
+              managedTunnelConfigured: false,
+              connector: null,
+              endpoint: null,
+              edgeReachable: null,
+              exitNode: null,
+            },
+            new Date(now).toISOString(),
+          ),
+        ),
+      ),
+    });
+  }
   const runtime = yield* ManagedEndpointRuntime.CloudManagedEndpointRuntime;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const httpClient = yield* HttpClient.HttpClient;

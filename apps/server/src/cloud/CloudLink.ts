@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   type EnvironmentCloudLinkStateResult,
   type EnvironmentCloudPreferencesRequest,
@@ -234,6 +235,7 @@ export class CloudLinkEndpointUnavailableError extends Schema.TaggedError<CloudL
 }
 
 const INTERNAL_OPERATION_MESSAGES = {
+  "connect-unavailable": "T3 Connect is unavailable in this build.",
   "relay-url-unconfigured":
     "T3CODE_RELAY_URL must be configured as a secure absolute HTTPS origin.",
   "generate-link-proof": "Could not generate environment link proof.",
@@ -511,6 +513,36 @@ export class CloudLink extends Context.Service<
 >()("t3/cloud/CloudLink") {}
 
 const make = Effect.gen(function* () {
+  // A missing build feature is not an admin revocation. Do not even open the stored link.
+  if (!T3_CONNECT_INCLUDED) {
+    const unavailable = () =>
+      Effect.fail(new CloudLinkInternalError({ operation: "connect-unavailable" }));
+    return CloudLink.of({
+      linkProof: unavailable,
+      applyRelayConfig: unavailable,
+      linkState: () =>
+        Effect.succeed({
+          linked: false,
+          linkRevoked: false,
+          cloudUserId: null,
+          relayUrl: null,
+          relayIssuer: null,
+          managedTunnelActive: false,
+          publishAgentActivity: false,
+          holdWebhooksWhileOffline: false,
+        }),
+      unlink: unavailable,
+      updatePreferences: unavailable,
+      updateLiveActivityPreference: unavailable,
+      answerHealthRequest: unavailable,
+      mintCredential: unavailable,
+      reconcileDesiredLinkIfStillDesired: () => Effect.succeed(null),
+      registerManagedTunnelRecovery: () => Effect.succeed({ status: "not_linked" as const }),
+      recoverManagedTunnel: () => Effect.succeed(false),
+      startManagedTunnelIfOriginConfirmed: () => Effect.succeed(false),
+      releaseManagedTunnelOnShutdown: () => Effect.succeed(false),
+    });
+  }
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const endpointRuntime = yield* ManagedEndpointRuntime.CloudManagedEndpointRuntime;

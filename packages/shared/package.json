@@ -275,6 +275,10 @@
       "types": "./src/cliArgs.ts",
       "import": "./src/cliArgs.ts"
     },
+    "./connectBuild": {
+      "types": "./src/connectBuild.ts",
+      "import": "./src/connectBuild.ts"
+    },
     "./connectAuth": {
       "types": "./src/connectAuth.ts",
       "import": "./src/connectAuth.ts"

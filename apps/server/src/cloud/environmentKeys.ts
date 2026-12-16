@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import { importRelayPrivateKey, RelayJwtError, signRelayJwt } from "@t3tools/shared/relayJwt";
 import * as Context from "effect/Context";
 import * as Signature from "effect/crypto/Signature";
@@ -130,6 +131,13 @@ export class EnvironmentSigningKey extends Context.Service<
 export const layer = Layer.effect(
   EnvironmentSigningKey,
   Effect.gen(function* () {
+    if (!T3_CONNECT_INCLUDED) {
+      return EnvironmentSigningKey.of({
+        publicKey: "",
+        sign: ({ typ }) =>
+          Effect.fail(new RelayJwtError({ operation: "sign", typ, cause: "Connect unavailable" })),
+      });
+    }
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const signature = yield* Signature.Signature;
     const keyPair = yield* getOrCreateEnvironmentKeyPairFromSecretStore(secrets);

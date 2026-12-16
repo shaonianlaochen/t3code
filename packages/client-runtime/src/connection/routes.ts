@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   isLocalLoopbackHost,
   isPrivateNetworkHost,
@@ -419,10 +420,20 @@ export function sendsTokenInClear(
   );
 }
 
+/** Filter attempts only. Saved routes and their credentials must survive a change of build. */
+export function routeAvailableInBuild(route: ConnectionRoute): boolean {
+  if (T3_CONNECT_INCLUDED) return true;
+  if (route.target._tag === "RelayConnectionTarget") return false;
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag !== "BearerConnectionProfile" || profile.authorization !== "t3-connect";
+}
+
 /** Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. */
 export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
   const routes = connectionRoutes(entry);
-  return routes.filter((route) => !sendsTokenInClear(routes, route));
+  return routes.filter(
+    (route) => routeAvailableInBuild(route) && !sendsTokenInClear(routes, route),
+  );
 }
 
 export interface ReportedEndpoint {
