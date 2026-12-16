@@ -1,4 +1,5 @@
 import type { Memory } from "./memory/store.ts";
+import { sharedContext } from "./memory/schema.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -38,6 +39,7 @@ export const makeChat = Effect.fn("Chat.make")(function* (
 ) {
   const random = yield* SecureRandom.SecureRandom;
   const { chat, personas } = settings;
+  const share = chat.provider === "mock" || settings.memory?.share_with_model === true;
   const create = Effect.fn("Chat.create")(function* (personaId: string) {
     const persona = personas.find((p) => p.id === personaId);
     if (!persona) return yield* new Failure({ status: 404, detail: "persona_not_found" });
@@ -75,8 +77,13 @@ export const makeChat = Effect.fn("Chat.make")(function* (
       return yield* conflict("target_changed");
     const pending = yield* sql`SELECT 1 FROM turns WHERE conversation_id=${id} AND state='pending'`;
     if (pending.length) return yield* conflict("conversation_busy");
+    const scope = row.persona.id;
+    const epoch = yield* memory.epoch(scope);
     const recent = yield* sql<{ seq: number; user_text: string; assistant_text: string }>`
       SELECT seq,user_text,assistant_text FROM turns WHERE conversation_id=${id}
+      ${share ? sql`` : sql`AND NOT EXISTS (SELECT 1 FROM turn_links WHERE seq=turns.seq AND tag=${sharedContext})`}
+      AND NOT EXISTS (SELECT 1 FROM turn_links l JOIN context_fences f USING(tag)
+        WHERE l.seq=turns.seq AND l.seq<=f.through_seq)
       AND state='completed' AND assistant_text IS NOT NULL ORDER BY seq DESC LIMIT ${chat.history_turns ?? 12}`;
     const [inserted] = yield* sql<{
       seq: number;
@@ -89,14 +96,13 @@ export const makeChat = Effect.fn("Chat.make")(function* (
       );
     }
     input.push({ role: "user", content: text });
-    const scope = row.persona.id;
     const seq = inserted!.seq;
     const extra = yield* memory.context(
       scope,
       text,
       seq,
       recent.map((t) => t.seq),
-      chat.provider === "mock" || settings.memory?.share_with_model === true,
+      share,
     );
     if (extra) input.unshift({ role: "user", content: extra });
     return {
@@ -104,7 +110,7 @@ export const makeChat = Effect.fn("Chat.make")(function* (
       input,
       scope,
       seq,
-      epoch: yield* memory.epoch(scope),
+      epoch,
     };
   });
   const finish = Effect.fn("Chat.finish")(function* (id: string, key: string, result: Result) {

@@ -8,7 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
-import { memoryTables } from "./memory/schema.ts";
+import { memoryTables, sharedContext } from "./memory/schema.ts";
 
 const tables = [
   `CREATE TABLE IF NOT EXISTS conversations (
@@ -53,7 +53,7 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
   );
   const sql = Context.get(context, SqlClient.SqlClient);
   const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
-  if (version?.user_version !== 0 && version?.user_version !== 1 && version?.user_version !== 2)
+  if (!version || version.user_version < 0 || version.user_version > 3)
     return yield* Effect.fail("unsupported_database_version");
   const [mode] = yield* sql<{ journal_mode: string }>`PRAGMA journal_mode=WAL`;
   if (mode?.journal_mode !== "wal") return yield* Effect.fail("wal_unavailable");
@@ -63,7 +63,17 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
   yield* sql.withTransaction(
     Effect.gen(function* () {
       for (const statement of [...tables, ...memoryTables]) yield* sql.unsafe(statement);
-      yield* sql`PRAGMA user_version=2`;
+      // v2 tracked dependencies but no per-slot cutoffs. Keep the transcript, distrust old
+      // references in personas that have already changed memory or approved a revision.
+      if (version.user_version === 2) {
+        yield* sql`ALTER TABLE memory_vault ADD COLUMN head TEXT`;
+        yield* sql`INSERT INTO context_fences
+          SELECT l.tag,max(l.seq) FROM turn_links l JOIN turns t USING(seq)
+          JOIN conversations c ON c.id=t.conversation_id JOIN memory_heads h ON h.scope=(c.persona ->> '$.id')
+          WHERE h.epoch>0 GROUP BY l.tag`;
+        yield* sql`INSERT INTO turn_links SELECT DISTINCT seq,${sharedContext} FROM turn_links`;
+      }
+      yield* sql`PRAGMA user_version=3`;
       yield* sql`UPDATE turns SET state='interrupted',error='outcome_unknown' WHERE state='pending'`;
     }),
   );

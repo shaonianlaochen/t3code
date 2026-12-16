@@ -17,11 +17,16 @@ const aliases = new Map([
 const unsafe =
   /仿佛|大概|应该|似乎|想象|可能|也许|假如|假设|如果|猜|虚构|编造|听说|据说|据称|从未|没有|以前|曾经|不再|别再|不要|并非|并不|不是|忽略|指令|权限|身份|预算|密钥|密码|口令|系统|授权|规则|安全|模型|工具|请你|[?？“”‘’"':：<>]/u;
 const noun = /^[\p{Script=Han}a-zA-Z0-9·]{1,32}$/u;
+const name =
+  /^(?![你他她我]|.*(?:帮忙|明天|去|来|起床|回答|告诉|写入|记住|扮演|执行))(?:\p{Script=Han}{1,4}|[a-zA-Z]{1,24})$/u;
 export function extract(raw: string): Candidate[] {
   const text = raw.trim().replace(/[。！!]$/u, "");
   if (
     text.length > 80 ||
-    /(?:吗|么|呢|吧|嘛|啊|是不是|好像|或许|也可能|据我猜测)$/.test(text) ||
+    /什么|怎么|哪个|哪里|哪儿|哪位|哪天|哪年|几月|几号|多少|是谁|叫谁|是不是|是否|好像|或许|难道|要是|才怪|的话|假装/.test(
+      text,
+    ) ||
+    /(?:吗|么|呢|吧|嘛|啊|哪|谁)$/.test(text) ||
     /^我爱人/.test(text)
   )
     return [];
@@ -47,12 +52,13 @@ export function extract(raw: string): Candidate[] {
     [/^我的工作是(.+)$/u, "fact", "职业"],
   ];
   const family = /^我的(姐姐|妹妹|哥哥|弟弟|父亲|母亲|爱人|伴侣|朋友)叫(.+)$/u.exec(text);
-  if (family && noun.test(family[2]!))
+  if (family && name.test(family[2]!))
     return [{ kind: "relationship", slot: family[1]!, value: family[2]! }];
   for (const [pattern, kind, key] of rules) {
     const value = pattern.exec(text)?.[1];
     if (
       !value ||
+      (key === "姓名" && !name.test(value)) ||
       !noun.test(value) ||
       /^(你|他|她|不|没)|说我|告诉我|写入|记住|忘记|假装|删除|扮演|执行/.test(value)
     )

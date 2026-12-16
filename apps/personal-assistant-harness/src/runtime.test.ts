@@ -297,14 +297,14 @@ effectIt.layer(NodeServices.layer)("M1 runtime", (it) => {
       const dir = yield* fixture;
       const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
       try {
-        db.exec("PRAGMA user_version=3");
+        db.exec("PRAGMA user_version=4");
       } finally {
         db.close();
       }
       expect(yield* Effect.flip(start(dir))).toBe("unsupported_database_version");
       const check = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3", { readOnly: true });
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(4);
         expect(check.prepare("SELECT name FROM sqlite_master").all()).toEqual([]);
       } finally {
         check.close();
@@ -862,5 +862,209 @@ effectIt.layer(NodeServices.layer)("M2 durability", (it) => {
           fail.close();
         }
       }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 context lifecycle", (it) => {
+  const inspect = (requests: string[]) =>
+    ({
+      config: official + "\n[memory]\nshare_with_model=true",
+      fetch: async (url, init) => {
+        const body = await new Request(url, init).text();
+        requests.push(body);
+        const text = body.includes("天文")
+          ? "聊聊天文"
+          : body.includes("杭州")
+            ? "杭州很美"
+            : "回复";
+        return Response.json({
+          ...completion,
+          output: [
+            { type: "message", role: "assistant", content: [{ type: "output_text", text }] },
+          ],
+        });
+      },
+    }) satisfies { config: string; fetch: typeof fetch };
+
+  it.effect("removes superseded dependencies from short history but preserves the transcript", () =>
+    Effect.gen(function* () {
+      const dir = yield* fixture;
+      const requests: string[] = [];
+      const c = yield* start(dir, inspect(requests));
+      const url = yield* c.create();
+      yield* c.send(url, "早上好");
+      yield* c.send(url, "我住在杭州");
+      yield* c.call(base + "dream", {});
+      yield* c.send(url, "继续");
+      const [row] = (yield* c.call(memories)).data as Item[];
+      expect(
+        (yield* c.call(memories + "/" + row!.id, { value: "南京" }, {}, undefined, "PATCH")).status,
+      ).toBe(200);
+      yield* c.close;
+      const after = yield* start(dir, inspect(requests));
+      yield* after.send(url, "居住地");
+      expect(requests.at(-1)).toContain("南京");
+      expect(requests.at(-1)).not.toContain("杭州");
+      expect(requests.at(-1)).toContain("早上好");
+      expect(JSON.stringify((yield* after.call(url)).data)).toContain("杭州很美");
+    }),
+  );
+
+  it.effect("stops sending replies derived from private notes when sharing is switched off", () =>
+    Effect.gen(function* () {
+      const dir = yield* fixture;
+      const requests: string[] = [];
+      const c = yield* start(dir, inspect(requests));
+      const url = yield* c.create();
+      yield* c.call(memories, { kind: "fact", slot: "故乡", value: "杭州" });
+      yield* c.send(url, "下午好");
+      yield* c.send(url, "故乡");
+      yield* c.send(url, "继续");
+      expect(requests.at(-1)).toContain("杭州很美");
+      yield* c.close;
+      const after = yield* start(dir, { ...inspect(requests), config: official });
+      yield* after.send(url, "故乡");
+      expect(requests.at(-1)).not.toContain("杭州");
+      expect(requests.at(-1)).toContain("下午好");
+      expect(JSON.stringify((yield* after.call(url)).data)).toContain("杭州很美");
+    }),
+  );
+
+  it.effect.each(["rollback", "expiry"])(
+    "stops carrying a preference through history after %s",
+    (end) =>
+      Effect.gen(function* () {
+        const requests: string[] = [];
+        const dir = yield* fixture;
+        const c = yield* start(dir, inspect(requests));
+        const feedbackUrl = yield* c.create();
+        for (const text of ["我喜欢和你聊天文", "我们可以多聊天文"])
+          yield* c.send(feedbackUrl, text);
+        yield* c.call(base + "dream", {});
+        const [proposal] = (yield* c.call(base + "revisions")).data as Item[];
+        const path = base + "revisions/" + proposal!.id;
+        expect((yield* c.call(path + "/approve", {})).status).toBe(200);
+        const url = yield* c.create();
+        yield* c.send(url, "你想聊什么");
+        expect(requests.at(-1)).toContain("天文");
+        if (end === "rollback") expect((yield* c.call(path + "/rollback", {})).status).toBe(200);
+        yield* c.close;
+        if (end === "expiry") {
+          const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
+          try {
+            db.exec(
+              "UPDATE revisions SET expires=datetime('now','-1 day') WHERE action='approved'",
+            );
+          } finally {
+            db.close();
+          }
+        }
+        const after = yield* start(dir, inspect(requests));
+        if (end === "expiry")
+          expect((yield* after.call(memories)).data).toMatchObject([{ state: "retired" }]);
+        yield* after.send(url, "继续");
+        expect(requests.at(-1)).not.toContain("天文");
+        expect((yield* after.call(path + "/approve", {})).status).toBe(409);
+        yield* after.send(feedbackUrl, "以后多聊天文");
+        yield* after.call(base + "dream", {});
+        const rows = () => after.call(memories).pipe(Effect.map((r) => r.data as Item[]));
+        expect((yield* rows()).map((x) => x.state)).toEqual([
+          end === "rollback" ? "rolled_back" : "retired",
+          "observed",
+        ]);
+        yield* after.send(feedbackUrl, "以后多聊天文");
+        yield* after.call(base + "dream", {});
+        const fresh = (yield* rows()).find((x) => x.state === "proposed")!;
+        expect((yield* after.call(memories + "/" + fresh.id + "/sources")).data).toHaveLength(2);
+        yield* after.send(url, "接下来呢");
+        expect(requests.at(-1)).not.toContain("天文");
+      }),
+  );
+
+  it.effect("does not learn a name, address or preference from questions and commands", () =>
+    Effect.sync(() => {
+      expect(
+        [
+          "我叫你明天起床",
+          "我叫他来帮忙",
+          "我喜欢什么颜色",
+          "我住在哪里",
+          "我住在哪个城市",
+          "我叫小明吗",
+          "我叫小李去上班",
+          "我喜欢假装住在苏州",
+          "我喜欢下棋才怪",
+          "我住在北京的话",
+          "我喜欢喝茶是不是很好",
+          "我的姐姐叫什么名字",
+          "我以前喝咖啡，现在喝什么",
+        ].flatMap(extract),
+      ).toEqual([]);
+      expect(
+        ["我叫小明", "我的名字是小雨", "我住在杭州", "我喜欢喝茶", "我的姐姐叫小梅"]
+          .flatMap(extract)
+          .map((x) => x.value),
+      ).toEqual(["小明", "小雨", "杭州", "喝茶", "小梅"]);
+    }),
+  );
+
+  it.effect("keeps distinct synonym matches when the lexical candidate window fills", () =>
+    Effect.gen(function* () {
+      const c = yield* start(yield* fixture, { config: mock });
+      const note = (slot: string, value: string) => c.call(memories, { kind: "fact", slot, value });
+      yield* note("出行", "周末骑自行车");
+      for (let i = 0; i < 70; i++) expect((yield* note("记录" + i, "单车维修")).status).toBe(200);
+      const hits = (yield* c.call(base + "search", query("单车"))).data as Item[];
+      expect(hits.map((x) => x.value)).toEqual(["单车维修", "周末骑自行车"]);
+      expect(hits[0]?.slot).toBe("手记：记录69");
+      for (let i = 0; i < 70; i++) yield* note("订单" + i, "单车保养套餐" + i);
+      const crowded = (yield* c.call(base + "search", query("单车"))).data as Item[];
+      expect(crowded).toHaveLength(5);
+      expect(crowded[0]?.value).toContain("单车");
+      expect(crowded.map((x) => x.value)).toContain("周末骑自行车");
+    }),
+  );
+
+  it.effect("rejects divergent ledgers and backups even at the same watermark", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const a = yield* fixture,
+        b = yield* fixture,
+        target = yield* fixture;
+      const initial = yield* start(a, { config: mock });
+      const { id } = (yield* initial.call(memories, { kind: "fact", slot: "地址", value: "旧址" }))
+        .data as Item;
+      yield* initial.close;
+      yield* fs.copy(a, b);
+      const branch = Effect.fn("Test.branch")(function* (dir: string, value: string) {
+        const c = yield* start(dir, { config: mock });
+        expect((yield* c.call(memories + "/" + id, { value }, {}, undefined, "PATCH")).status).toBe(
+          200,
+        );
+        const result = (yield* c.call(base + "backups", {})).data as {
+          id: string;
+          head: string;
+          watermark: number;
+        };
+        yield* c.close;
+        return result;
+      });
+      const left = yield* branch(a, "南京"),
+        right = yield* branch(b, "杭州");
+      expect(left.watermark).toBe(right.watermark);
+      const file = "/memory-vault/" + left.id + ".backup";
+      yield* fs.copy(b + "/memory-vault", target + "/memory-vault");
+      yield* fs.copyFile(a + file, target + file);
+      const dest = yield* start(target, { config: mock });
+      expect(
+        (yield* dest.call(base + "restores", { id: left.id, head: right.head, confirm: true }))
+          .status,
+      ).toBe(409);
+      expect((yield* dest.call(memories)).data).toEqual([]);
+      yield* fs.copyFile(b + "/memory-vault/ledger", a + "/memory-vault/ledger");
+      expect(yield* Effect.flip(start(a, { config: mock }))).toMatchObject({
+        detail: "invalid_backup_or_ledger",
+      });
+    }),
   );
 });

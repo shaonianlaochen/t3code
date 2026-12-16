@@ -116,25 +116,31 @@ export function makeIndex(sql: SqlClient.SqlClient, lexicon: Map<string, string[
     mode: Mode = "hybrid",
   ) {
     const { words, concepts } = features(q.slice(0, 512), lexicon);
-    const match = (field: string, keys: string[]) => {
-      const expression =
-        field +
-        " : (" +
-        keys
-          .slice(0, 48)
-          .map((w) => '"' + w.replaceAll('"', '""') + '"')
-          .join(" OR ") +
-        ")";
+    const expression = (field: string, keys: string[]) =>
+      field +
+      " : (" +
+      keys
+        .slice(0, 48)
+        .map((w) => '"' + w.replaceAll('"', '""') + '"')
+        .join(" OR ") +
+      ")";
+
+    const match = (filter: string) => {
       const order =
-        mode === "keyword"
-          ? sql`rank`
-          : sql`bm25(recall) * (1+0.5/(1+max(0,days)/60)),c.created DESC`;
-      return sql<Candidate>`SELECT c.*,recall.concepts,julianday('now')-julianday(c.created) days FROM recall
-   JOIN claims c ON c.rowid=recall.rowid WHERE recall MATCH ${expression}
-   AND c.scope=${scope} AND c.state='active' ORDER BY ${order},c.rowid DESC LIMIT 64`;
+        mode === "keyword" ? sql`rank` : sql`rank * (1+0.5/(1+max(0,days)/60)),created DESC`;
+      return sql<Candidate>`WITH candidates AS (
+        SELECT c.rowid AS rid,c.*,recall.concepts,recall.rank,julianday('now')-julianday(c.created) days,
+          row_number() OVER (PARTITION BY c.kind,rtrim(c.slot,'0123456789'),c.value
+            ORDER BY recall.rank,c.created DESC,c.rowid DESC) AS occurrence
+        FROM recall JOIN claims c ON c.rowid=recall.rowid WHERE recall MATCH ${filter}
+          AND c.scope=${scope} AND c.state='active'
+      ) SELECT id,scope,kind,slot,value,origin,state,prior,created,ended,concepts,days
+        FROM candidates WHERE occurrence=1 ORDER BY ${order},rid DESC LIMIT 64`;
     };
-    const literal = words.length ? yield* match("words", words) : [];
-    const semantic = mode === "hybrid" && concepts.length ? yield* match("concepts", concepts) : [];
+    const lexicalQuery = expression("words", words);
+    const conceptQuery = expression("concepts", concepts);
+    const literal = words.length ? yield* match(lexicalQuery) : [];
+    const semantic = mode === "hybrid" && concepts.length ? yield* match(conceptQuery) : [];
     const ranks = new Map<string, { claim: Claim; score: number }>();
     function merge(rows: readonly Candidate[], weight: number) {
       for (const [rank, { days, concepts: _, ...claim }] of rows.entries()) {
@@ -161,10 +167,24 @@ export function makeIndex(sql: SqlClient.SqlClient, lexicon: Map<string, string[
         .map((x) => x.row),
       0.94,
     );
-    return [...ranks.values()]
+
+    const hits = [...ranks.values()]
       .sort((a, b) => b.score - a.score)
       .slice(0, 5)
       .map((x) => x.claim);
+    // If both windows saturate with lexical matches, reserve one place for a different wording.
+    if (
+      semantic.length === 64 &&
+      literal.length === 64 &&
+      hits.every((x) => literal.some((y) => x.id === y.id))
+    ) {
+      const [alternative] = yield* match(conceptQuery + " NOT " + lexicalQuery);
+      if (alternative) {
+        const { days: _, concepts: __, ...claim } = alternative;
+        hits[4] = claim;
+      }
+    }
+    return hits;
   });
   return { add, search };
 }

@@ -10,6 +10,7 @@ import type { Claim } from "./search.ts";
 interface Entry {
   scope: string;
   tag: string;
+  previous?: string;
   action: "forget" | "correct" | "rollback" | "approve";
 }
 interface Ledger {
@@ -18,6 +19,7 @@ interface Ledger {
 }
 interface Snapshot {
   version: 2;
+  head?: string;
   scope: string;
   vault: string;
   watermark: number;
@@ -68,6 +70,9 @@ function openFiles(directory: string, initialize: boolean) {
   if (fresh) publish(journal, encode("ledger", { id: NodeCrypto.randomUUID(), entries: [] }));
   let bytes = NodeFS.readFileSync(journal);
   const ledger = decode<Ledger>("ledger", bytes);
+  let head = digest(bytes);
+  const headAt = (watermark: number) =>
+    watermark === ledger.entries.length ? head : ledger.entries[watermark]?.previous;
   const tag = (scope: string, slot: string) =>
     NodeCrypto.createHmac("sha256", key)
       .update(JSON.stringify([scope, slot]))
@@ -79,23 +84,25 @@ function openFiles(directory: string, initialize: boolean) {
   return {
     ledger,
     tag,
-    head: () => digest(bytes),
+    head: () => head,
+    headAt,
     append(entry: Entry) {
       verify();
       const next = encode("ledger", { id: ledger.id, entries: [...ledger.entries, entry] });
       publish(journal, next);
       bytes = next;
+      head = digest(bytes);
       ledger.entries.push(entry);
     },
     save(data: Snapshot) {
       verify();
       const id = NodeCrypto.randomUUID();
-      publish(NodePath.join(home, id + ".backup"), encode("backup:" + id, data));
-      return { id, head: digest(bytes), watermark: ledger.entries.length };
+      publish(NodePath.join(home, id + ".backup"), encode("backup:" + id, { ...data, head }));
+      return { id, head, watermark: ledger.entries.length };
     },
-    read(scope: string, id: string, head: string) {
+    read(scope: string, id: string, receipt: string) {
       verify();
-      if (head !== digest(bytes) || !/^[a-f0-9-]{36}$/.test(id)) throw new Error("invalid receipt");
+      if (receipt !== head || !/^[a-f0-9-]{36}$/.test(id)) throw new Error("invalid receipt");
       const data = decode<Snapshot>(
         "backup:" + id,
         NodeFS.readFileSync(NodePath.join(home, id + ".backup")),
@@ -104,6 +111,7 @@ function openFiles(directory: string, initialize: boolean) {
         data.scope !== scope ||
         data.vault !== ledger.id ||
         data.version !== 2 ||
+        (data.head !== undefined && data.head !== headAt(data.watermark)) ||
         data.watermark > ledger.entries.length
       )
         throw new Error("invalid scope");
@@ -116,11 +124,22 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
   sql: SqlClient.SqlClient,
   directory: string,
 ) {
-  const [row] = yield* sql<{ id: string; applied: number }>`SELECT * FROM memory_vault`;
+  const [row] = yield* sql<{
+    id: string;
+    applied: number;
+    head: string | null;
+  }>`SELECT * FROM memory_vault`;
   const vault = yield* Effect.try({ try: () => openFiles(directory, !row), catch: invalid });
   const { ledger, tag } = vault;
-  if (row && (row.id !== ledger.id || row.applied > ledger.entries.length)) return yield* invalid();
-  if (!row) yield* sql`INSERT INTO memory_vault VALUES(${ledger.id},0)`;
+  if (
+    row &&
+    (row.id !== ledger.id ||
+      row.applied > ledger.entries.length ||
+      (row.head !== null && row.head !== vault.headAt(row.applied)))
+  )
+    return yield* invalid();
+  if (!row)
+    yield* sql`INSERT INTO memory_vault VALUES(${ledger.id},${ledger.entries.length},${vault.head()})`;
   const blocked = new Set(ledger.entries.filter((e) => e.action === "forget").map((e) => e.tag));
   const apply = Effect.fn("Memory.apply")(function* (entry: Entry, index: number) {
     const { scope, tag: hash } = entry;
@@ -138,10 +157,12 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
       }
       yield* sql`UPDATE turns SET assistant_text=NULL,error='forgotten' WHERE seq IN(SELECT seq FROM turn_links WHERE tag=${hash}) AND state='completed'`;
       yield* sql`DELETE FROM turn_links WHERE tag=${hash}`;
+      yield* sql`DELETE FROM context_fences WHERE tag=${hash}`;
     }
-    yield* sql`UPDATE memory_vault SET applied=${index}`;
+    yield* sql`UPDATE memory_vault SET applied=${index},head=${vault.headAt(index) ?? null}`;
   });
-  if (!row) yield* sql`UPDATE memory_vault SET applied=${ledger.entries.length}`;
+  if (row?.head === null && row.applied === ledger.entries.length)
+    yield* sql`UPDATE memory_vault SET head=${vault.head()}`;
   if (row)
     for (let i = row.applied; i < ledger.entries.length; i++) {
       const entry = ledger.entries[i]!;
@@ -149,17 +170,27 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
       if (entry.action !== "forget") return yield* invalid();
       yield* sql.withTransaction(apply(entry, i + 1));
     }
+  const guard = Effect.gen(function* () {
+    const [state] = yield* sql<{
+      applied: number;
+      head: string;
+    }>`SELECT applied,head FROM memory_vault`;
+    if (state?.applied !== ledger.entries.length || state.head !== vault.head())
+      return yield* invalid();
+  });
   const record = Effect.fn("Memory.record")(function* (
     scope: string,
     slot: string,
     action: Entry["action"],
   ) {
-    const entry = { scope, tag: tag(scope, slot), action };
+    yield* guard;
+    const entry = { scope, tag: tag(scope, slot), action, previous: vault.head() };
     yield* Effect.try({ try: () => vault.append(entry), catch: invalid });
     yield* apply(entry, ledger.entries.length);
     return { head: vault.head(), watermark: ledger.entries.length };
   });
   const dump = Effect.fn("Memory.export")(function* (scope: string) {
+    yield* guard;
     const claims = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} ORDER BY rowid`;
     const evidence = yield* sql<{
       claim: string;
@@ -182,6 +213,7 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     return yield* Effect.try({ try: () => vault.save(data), catch: invalid });
   });
   const restore = Effect.fn("Memory.restore")(function* (scope: string, id: string, head: string) {
+    yield* guard;
     const data = yield* Effect.try({ try: () => vault.read(scope, id, head), catch: invalid });
     const existing =
       yield* sql`SELECT id FROM claims WHERE scope=${scope} UNION ALL SELECT seq FROM dream_jobs WHERE scope=${scope} LIMIT 1`;
@@ -198,10 +230,6 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     for (const r of data.revisions)
       if (ids.has(r.claim)) yield* sql`INSERT INTO revisions ${sql.insert(r)}`;
     return claims;
-  });
-  const guard = Effect.gen(function* () {
-    const [state] = yield* sql<{ applied: number }>`SELECT applied FROM memory_vault`;
-    if (state?.applied !== ledger.entries.length) return yield* invalid();
   });
   return { record, tag, blocked, dump, backup, restore, guard, head: () => vault.head() };
 });

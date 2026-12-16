@@ -7,6 +7,7 @@ import { Failure } from "../config.ts";
 import { extract, feedback, type Candidate } from "./dream.ts";
 import { loadLexicon, makeIndex, type Claim } from "./search.ts";
 import { makeVault } from "./vault.ts";
+import { sharedContext } from "./schema.ts";
 const encodeContext = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const missing = () => new Failure({ status: 404, detail: "memory_not_found" });
@@ -29,10 +30,26 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
   const vault = yield* makeVault(sql, directory);
   const bump = (scope: string) =>
     sql`INSERT INTO memory_heads(scope,epoch) VALUES(${scope},1) ON CONFLICT(scope) DO UPDATE SET epoch=epoch+1`;
-  const epoch = (scope: string) =>
-    sql<{ epoch: number }>`SELECT epoch FROM memory_heads WHERE scope=${scope}`.pipe(
-      Effect.map((rows) => rows[0]?.epoch ?? 0),
-    );
+  const fence = (scope: string, slot: string) =>
+    sql`INSERT OR REPLACE INTO context_fences VALUES(
+      ${vault.tag(scope, slot)}, (SELECT coalesce(max(seq),0) FROM turns))`;
+  const expire = Effect.fn("Memory.expire")(function* (scope: string) {
+    const expired = yield* sql<{
+      slot: string;
+    }>`UPDATE claims SET state='retired',ended=CURRENT_TIMESTAMP
+      WHERE state='approved' AND scope=${scope} AND NOT EXISTS (
+        SELECT 1 FROM revisions WHERE claim=claims.id AND action='approved' AND expires>CURRENT_TIMESTAMP
+      ) RETURNING slot`;
+    for (const { slot } of expired) yield* fence(scope, slot);
+    if (expired.length) yield* bump(scope);
+  });
+  const epoch = Effect.fn("Memory.epoch")(function* (scope: string) {
+    yield* expire(scope);
+    const [row] = yield* sql<{
+      epoch: number;
+    }>`SELECT epoch FROM memory_heads WHERE scope=${scope}`;
+    return row?.epoch ?? 0;
+  });
   const find = Effect.fn("Memory.find")(function* (scope: string, id: string) {
     const [row] = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} AND id=${id}`;
     if (!row) return yield* missing();
@@ -53,9 +70,16 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
   ) {
     const { slot, value, kind } = x;
     const reflective = kind === "style" || kind === "interest";
-    if (vault.blocked.has(vault.tag(scope, slot))) return;
+    const tag = vault.tag(scope, slot);
+    if (vault.blocked.has(tag)) return;
+    if (reflective && source) {
+      yield* expire(scope);
+      const [stale] =
+        yield* sql`SELECT 1 FROM context_fences WHERE tag=${tag} AND through_seq>=${source.seq}`;
+      if (stale) return;
+    }
     const existing =
-      yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} AND slot=${slot} AND state!='retired' ORDER BY rowid DESC`;
+      yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} AND slot=${slot} AND state NOT IN ('retired','rolled_back') ORDER BY rowid DESC`;
     const same = existing.find((c) => c.value === value);
     let id = same?.id ?? uuid();
     if (source) {
@@ -66,6 +90,7 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       if (newer) return;
     }
     if (!source || (!reflective && !same)) {
+      if (existing.length) yield* fence(scope, slot);
       if (source && existing.some((c) => c.origin === "confirmed")) return;
       const replace = !source || x.replaces;
       if (existing.length) {
@@ -152,6 +177,7 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     id: string,
     action: "approved" | "rolled_back",
   ) {
+    yield* expire(scope);
     const [r] = yield* sql<{
       claim: string;
     }>`SELECT claim FROM revisions WHERE scope=${scope} AND id=${id}`;
@@ -171,10 +197,12 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       c.slot,
       action === "approved" ? "approve" : "rollback",
     );
+    yield* fence(scope, c.slot);
     if (action === "approved" && old)
       yield* sql`UPDATE claims SET state='retired',ended=CURRENT_TIMESTAMP WHERE id=${old.id}`;
     if (action === "rolled_back" && c.prior)
-      yield* sql`UPDATE claims SET state='approved',ended=NULL WHERE id=${c.prior} AND scope=${scope} AND state='retired'`;
+      yield* sql`UPDATE claims SET state='approved',ended=NULL WHERE id=${c.prior} AND scope=${scope} AND state='retired'
+        AND EXISTS(SELECT 1 FROM revisions WHERE claim=claims.id AND action='approved' AND expires>CURRENT_TIMESTAMP)`;
     yield* sql`UPDATE claims SET state=${action},prior=${action === "approved" ? (old?.id ?? null) : c.prior},ended=CASE WHEN ${action}='rolled_back' THEN CURRENT_TIMESTAMP END WHERE id=${c.id}`;
     const next = uuid();
     yield* sql`INSERT INTO revisions(id,scope,claim,action,expires) VALUES(${next},${scope},${c.id},${action},CASE WHEN ${action}='approved' THEN datetime('now','+90 days') END)`;
@@ -225,6 +253,8 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       yield* sql<Claim>`SELECT c.* FROM claims c JOIN revisions r ON r.claim=c.id WHERE c.scope=${scope}
     AND c.state='approved' AND r.action='approved' AND r.expires>CURRENT_TIMESTAMP ORDER BY r.rowid DESC LIMIT 4`;
     for (const item of [...hits, ...changes]) yield* link(seq, scope, item.slot);
+    if (hits.length || changes.length)
+      yield* sql`INSERT OR IGNORE INTO turn_links VALUES(${seq},${sharedContext})`;
     const data = [...hits, ...changes].map(({ kind, slot, value, id }) => ({
       kind,
       slot: slot.split("·")[0],
@@ -237,7 +267,7 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       : "";
   });
   return {
-    list,
+    list: (scope: string) => sql.withTransaction(Effect.andThen(expire(scope), list(scope))),
     remember,
     sources,
     search: index.search,
@@ -248,11 +278,12 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     epoch,
     correct,
     forget,
-    revisions,
+    revisions: (scope: string) =>
+      sql.withTransaction(Effect.andThen(expire(scope), revisions(scope))),
     revise,
     restore,
-    export: vault.dump,
-    backup: vault.backup,
+    export: (scope: string) => Effect.andThen(expire(scope), vault.dump(scope)),
+    backup: (scope: string) => Effect.andThen(expire(scope), vault.backup(scope)),
     guard: vault.guard,
     denials: (scope: string) =>
       sql`SELECT seq,reason FROM reflection_denials WHERE scope=${scope} ORDER BY seq`,
