@@ -1,0 +1,154 @@
+[
+  {
+    "repo": "t3code-personal-assistant",
+    "commit": "57a9ffbf1087bd304b245610a8de9e2e26193ca1",
+    "date": "2026-12-03T14:49:56+08:00",
+    "tree": "b8a0bd76f533e82753e680503cb8d4f3ac7175f2",
+    "files": {
+      "apps/server/src/auth/McpOAuth.ts": {
+        "blob": "7c6cdc677cc3c7f04cb9abda874a9ef02b22c17e",
+        "sha256": "715f256d88d8e2386f0ac30b35fc44039179092ec4847044311a89b6add878a0"
+      },
+      "apps/server/src/mcp/McpInvocationContext.ts": {
+        "blob": "2e71ca4a97813487d98703c888d7098c7e5cefa4",
+        "sha256": "9b6fa0a449070784ca3f258488b26527590f5ab653b707d9a746bfafb6995071"
+      },
+      "apps/server/src/mcp/McpToolAccess.ts": {
+        "blob": "b179882661c3b47f0764c3f6f148d0331f37a9a1",
+        "sha256": "ba11beefc842fa0e4f0720ee3cca45a878c787a78528d998a4a470e6963bfeb9"
+      },
+      "apps/server/src/mcp/OrchestratorMcpService.ts": {
+        "blob": "94eef482eb3f40bc8140c7914e494a0bb777ad86",
+        "sha256": "625e96e8b7ec3887e0cd4db16186f8c7a0488c06fd46a170be7514687ed3b1ae"
+      },
+      "apps/server/src/mcp/delegatedTaskModes.ts": {
+        "blob": "65ce6b26ea257303982f818f785958a88a3037d9",
+        "sha256": "9e9e79732b675344248e9a9facc7e359f1c013442b925f8fc0526ab852c4e5d1"
+      },
+      "apps/server/src/mcp/toolkits/attachment/input.ts": {
+        "blob": "1f37edbbf6d4de5b84396ff81708f59a85d4a18d",
+        "sha256": "e496ad80bb4b689a605982ecbd0f3d9696a4233c6e7c56886e6cc08da38a26c2"
+      },
+      "apps/server/src/mcp/toolkits/orchestrator/handlers.ts": {
+        "blob": "57932ac21a619b5338c8c1526e91bc384d461b5f",
+        "sha256": "0bf4cb36710f540bb37c9fd881f9b3410a79879a5347b15ce0dd38cc2345ea0d"
+      },
+      "apps/server/src/mcp/toolkits/project/handlers.ts": {
+        "blob": "4dbb504eab772c417109b7836e594295d523c7cf",
+        "sha256": "120192cecf685e4083a22515c9d59635ce6a7746ba10ac816638ec6cf5801c45"
+      },
+      "apps/server/src/mcp/toolkits/project/tools.ts": {
+        "blob": "4aff1e4385c8d45fee62745dae8e660bd97c40e8",
+        "sha256": "ccfc7e421032d62e2849b67a495c49776b46e7bec5bf0424d7caf0ac031afca1"
+      },
+      "apps/server/src/mcp/toolkits/thread/handlers.ts": {
+        "blob": "5caab0039400aabad2aa27be0ce39815d640ae6f",
+        "sha256": "7c600905592ed4ebc53b62db0bf6ac3c0d933003bba90e2afbf6082689348eec"
+      },
+      "apps/server/src/peer/RemoteDelegation.ts": {
+        "blob": "3618b6f2609b84623aa4a91a5654875a480861d6",
+        "sha256": "3d972176f5d3e61825c13c97ffce02ad4c17c6dfa2739a3ad6bddc3548cbae19"
+      },
+      "docs/internals/01_architecture.md": {
+        "blob": "84cb05a5572d7765b3e5e8919e95be24a1cf5e37",
+        "sha256": "871e6eff5b5f92c0e2fdf042c5f9807e537c56984b1d761797420d31bc269200"
+      },
+      "docs/internals/04_environment-auth.md": {
+        "blob": "87437e33d94c53789652bd842dc332b53fd70ef1",
+        "sha256": "7af2061b52902bc417bc8cea314dd3e4433a2e3b81716f83c9abd3e65eae2492"
+      },
+      "docs/internals/05_remote.md": {
+        "blob": "375ee83b2c60a700d4a477fa18bb6bb654d1ddc9",
+        "sha256": "04e1b9ae2617c1b60c3d7fdfbe1e06ec90a33f1991e8761112db557447b3690d"
+      },
+      "packages/contracts/src/modelSelection.ts": {
+        "blob": "de133ea59a1e26a9d82978cafca349c2b75c64c7",
+        "sha256": "e365ffbba43a546815fe1ea42b263b13f5a42a5ec7d60d5bfab4d2533d4672b5"
+      },
+      "packages/contracts/src/orchestratorMcp.ts": {
+        "blob": "10ec834dbbd372b48d573fc433f5079ff6d8501d",
+        "sha256": "ecc6e2f58e94cb3591f8b0c7d92f69bf1f6cd8326dadcdc87c1dc0dc3d3f7183"
+      },
+      "packages/provider-acp/src/server/AcpSessionRuntime.ts": {
+        "blob": "f829391b7e9ba5b5b57afd53fa79caa208a0155c",
+        "sha256": "5683c259f992a45776ec13cdc91cbd334c889802dfd0c6c3f55e50bf19eb99c5"
+      },
+      "packages/provider-acp/src/server/adapter.ts": {
+        "blob": "744b02815e178d500ea0c53a19930e1088810a36",
+        "sha256": "e09dadbcb271a7cb74e06d30747d388d58f3be591a030dd29c6ffd00a1c0e798"
+      }
+    }
+  },
+  {
+    "repo": "dafeiyu-dsh",
+    "commit": "6d651a7caaf7037b6b1c5ab01d788998d670621a",
+    "date": "2026-12-10T21:30:56+08:00",
+    "tree": "e97fdda118fef513eed3b2856fe7f8b2debd3c3e",
+    "files": {
+      "deploy/dafeiyu-dsh/dsh-autonomy/README.md": {
+        "blob": "9a37b5f42b672621410fc20648703c26ce03a561",
+        "sha256": "103c802c81a68dbf8299bdc53f74b06751db6420b3216c93b0319598e2e33e8e"
+      },
+      "deploy/dafeiyu-dsh/dsh-autonomy/lib/broker.js": {
+        "blob": "ec0113cb9f64f3da36be83e59aae0042993dce2f",
+        "sha256": "af03a7207d68f33ef7174789288b045a9f4c75414fcdb27461dd9714b078f7b2"
+      },
+      "deploy/dafeiyu-dsh/dsh-autonomy/lib/scheduler.js": {
+        "blob": "219f2afe6d01b4c6ad4894cb0ecbe5533644ba30",
+        "sha256": "2416c15f56dc384a95ab23c76dd9c8238c0f61e7d5386e8cc9ec58c06f2c1a12"
+      },
+      "deploy/dafeiyu-dsh/dsh-hdsi/LICENSE": {
+        "blob": "ada1a8176b23b97e70d89300c3f06c3c471bec2c",
+        "sha256": "6f1e622c82a380075843bb084a7ec3b1f1d12a4a02526d75e78b0924a860aa75"
+      },
+      "deploy/dafeiyu-dsh/dsh-hdsi/THIRD_PARTY_NOTICES.md": {
+        "blob": "1624df5d904a7db2e0a434bc2e94df1934fea235",
+        "sha256": "8f5b93274b31a9a7bdcef5c49946d2d99ee107f8f2db212aa96d2977b773a4c1"
+      },
+      "deploy/dafeiyu-dsh/dsh-hdsi/lib/persona.js": {
+        "blob": "221e7da1908a93a8a4b515c66c4138527c1756f0",
+        "sha256": "1e3af1b9961807b61734856561d0605e024e349b74546e36e1e124a17c632fef"
+      },
+      "deploy/dafeiyu-dsh/dsh-hdsi/lib/recall.js": {
+        "blob": "40f470acb783fb7ee722671826ba7a8aaa7070b5",
+        "sha256": "26b51d8713cc232d170ef953067f147da3b2d7e93947e6a5e69a7360f2bc659a"
+      },
+      "deploy/dafeiyu-dsh/dsh-hdsi/lib/write.js": {
+        "blob": "539f4b7995f21979411fa8f9dc1cf5f105296d53",
+        "sha256": "34915fca88ae3fd266434d9dd49882181060703918d8b22c216fa1b49dae902a"
+      },
+      "docs/HANDOFF_20261119_HDSI_DSH_TIMELINE.md": {
+        "blob": "3f9a0602784ea43ba203a735f1db0a4bbb01b2af",
+        "sha256": "7dde118209ecfd49faf55f82c21ec82001ac8f38f82d08da54a6a967237f2e3b"
+      },
+      "docs/HANDOFF_20261127_PERSONA_DEAI_LIVING_VOICE.md": {
+        "blob": "452cff9e6ab548bc941538c922ab6de8df97046c",
+        "sha256": "ce780630375f9cfc5e72b5727b5e124c37c2b5c5442b825ffc871d489feb2044"
+      }
+    }
+  },
+  {
+    "repo": "persona-loop-lab",
+    "commit": "94461673e736f0ab9451582ff445b11cd08fe175",
+    "date": "2026-12-07T22:03:21+08:00",
+    "tree": "4f921ad5bbd907b59b096908b2141feee0d63689",
+    "files": {
+      "LICENSE": {
+        "blob": "ae099e4a4dc81051a91c6229a53267f287fa094f",
+        "sha256": "b516386fffc04d95be36051b35b8ee78f6b0ecc3c1cb21b5658639e61683c3bb"
+      },
+      "docs/reading-the-numbers.md": {
+        "blob": "aae1d275a311bf96af9bb4e6972b3fe4513f3940",
+        "sha256": "15625ed1fd01cf0f095f8f93423b02db970796b7f8ff882fb0c2515e1b130bf0"
+      },
+      "references/review-rubric.md": {
+        "blob": "1bc6a4f70a80a5be57d059fdc6ef0f898c63664f",
+        "sha256": "ff53c1d5f9ca9b27ddaaf17d5b8973b65c08414dd8100abb68fc33a64d0ac846"
+      },
+      "references/scenario-design.md": {
+        "blob": "1493b020eccac6d08eda5fe814452e900b849619",
+        "sha256": "ee48bbecb91ac1e14191a33de8c77e013d5e1b5fae9972d53a9c228909a18879"
+      }
+    }
+  }
+]

@@ -1,0 +1,18 @@
+Wed Dec 16 06:37:47 UTC 2026
+/bin/bash: line 44: /home/t3/.local/bin/t3-host: No such file or directory
+host exit=127
+container only
+v24.22.3
+Python 3.13.5
+3.46.1 2024-08-13 09:16:08 c9c2ab54ba1f5f46360f1b4f35d849cd3f080e6fc2b6c60e91b16c63f69aalt1 (64-bit)
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         234G  209G   15G  94% /
+/dev/sdb2       234G  209G   15G  94% /workspace
+10737418240
+400000 100000
+OPENAI_API_KEY absent
+The vault is empty.
+Optional one-use project key card: timed_out. No authenticated calls.
+Read-only historical reference /workspace/debian-admin/DEBIAN_SERVER.md
+sha256 44c86e06637015ecdff41e93c0df3464dd82a7fda7cec4323927e0abd52942ef
+Audit 2026-11-29 Asia/Shanghai, Debian 12.15 x86_64, i7-4790K 4C/8T, 32 GiB, root ext4, Docker 29.9.2, Python 3.11.2, Node 18.20.4. Not live.
