@@ -512,6 +512,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       assert.deepEqual(capturedPaths, []);
     }),
   );
+
+  it.effect("layerNoop drops events and owner observations without sending anything", () =>
+    Effect.gen(function* () {
+      const analytics = yield* AnalyticsService.AnalyticsService;
+      assert.equal(yield* analytics.record("test.noop", { index: 1 }), false);
+      yield* analytics.recordOwners([{ source: "connect", ownerId: "hash-1" }], "client");
+      yield* analytics.flush;
+    }).pipe(Effect.provide(AnalyticsService.layerNoop)),
+  );
 });
 
 it("reports a WSL distro by its family, never by a name its user chose", () => {

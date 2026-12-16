@@ -34,6 +34,7 @@ import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+import { isLoopbackHost } from "./loopbackHost.ts";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
 const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
@@ -173,6 +174,14 @@ export const make = Effect.gen(function* () {
       if (typeof config.managementKey !== "string" && !managementKey) {
         return { ...base, accounts: [], error: "Could not resolve the quota source token." };
       }
+      // Never send bearer credentials in cleartext over non-loopback HTTP.
+      if (managementKey.length > 0 && url.protocol !== "https:" && !isLoopbackHost(url.hostname)) {
+        return {
+          ...base,
+          accounts: [],
+          error: "Non-loopback HTTP quota sources with a management key require HTTPS.",
+        };
+      }
       const request = HttpClientRequest.get(url).pipe(
         HttpClientRequest.setHeader("Accept", "application/json"),
       );
@@ -243,18 +252,17 @@ export const make = Effect.gen(function* () {
     if (config.kind !== "http") return;
     const url = URL.parse(config.url);
     if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return;
+    // State-mutating refresh requires HTTPS off loopback and a non-empty auth key.
+    if (url.protocol !== "https:" && !isLoopbackHost(url.hostname)) return;
     const managementKey = yield* readManagementKey(config);
-    if (typeof config.managementKey !== "string" && !managementKey) return;
+    if (managementKey.length === 0) return;
     const refreshUrl = new URL("/refresh", url.origin);
     const request = HttpClientRequest.post(refreshUrl).pipe(
       HttpClientRequest.setHeader("Accept", "application/json"),
+      HttpClientRequest.setHeader("Authorization", `Bearer ${managementKey}`),
     );
     yield* http
-      .execute(
-        managementKey
-          ? request.pipe(HttpClientRequest.setHeader("Authorization", `Bearer ${managementKey}`))
-          : request,
-      )
+      .execute(request)
       .pipe(
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
         Effect.timeout("30 seconds"),

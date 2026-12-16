@@ -450,6 +450,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       "ClaudeDriver.consumeResetCredit",
     )(
       function* (creditId) {
+        // Re-verify live usageAccess before redeeming so a revoked grant cannot use a stale snapshot.
+        if (!(yield* usageAccess)) return "noCredit" as const;
         const current = yield* snapshot.getSnapshot;
         const credits = current.usageLimits?.resetCredits;
         const grantId =

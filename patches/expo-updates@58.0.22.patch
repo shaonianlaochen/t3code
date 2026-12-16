@@ -1,0 +1,69 @@
+diff --git a/android/src/main/java/expo/modules/updates/loader/FileDownloader.kt b/android/src/main/java/expo/modules/updates/loader/FileDownloader.kt
+--- a/android/src/main/java/expo/modules/updates/loader/FileDownloader.kt
++++ b/android/src/main/java/expo/modules/updates/loader/FileDownloader.kt
+@@ -49,7 +49,6 @@
+ import kotlin.coroutines.resume
+ import kotlin.coroutines.resumeWithException
+ import kotlin.math.max
+-import kotlin.math.min
+-
++
+ private const val PATCH_TEMP_SUFFIX = ".patch"
+ private const val PATCHED_TEMP_SUFFIX = ".patched"
+@@ -1021,16 +1020,8 @@
+         }
+       }
+       .apply {
+-        val previousFatalError = NoDatabaseLauncher.consumeErrorLog(filesDirectory, logger)
+-        if (previousFatalError != null) {
+-          // some servers can have max length restrictions for headers,
+-          // so we restrict the length of the string to 1024 characters --
+-          // this should satisfy the requirements of most servers
+-          header(
+-            "Expo-Fatal-Error",
+-            previousFatalError.substring(0, min(1024, previousFatalError.length))
+-          )
+-        }
++        // Rotate the one-shot upload buffer locally. Never put a crash in an OTA request.
++        NoDatabaseLauncher.consumeErrorLog(filesDirectory, logger)
+       }
+       .apply {
+         for ((key, value) in configuration.requestHeaders) {
+diff --git a/ios/EXUpdates/AppLoader/FileDownloader.swift b/ios/EXUpdates/AppLoader/FileDownloader.swift
+--- a/ios/EXUpdates/AppLoader/FileDownloader.swift
++++ b/ios/EXUpdates/AppLoader/FileDownloader.swift
+@@ -30,17 +30,4 @@
+ private extension String {
+-  func truncate(toMaxLength: Int) -> String {
+-    if toMaxLength <= 0 {
+-      return ""
+-    }
+-
+-    if toMaxLength < self.count {
+-      let endIndex = self.index(self.startIndex, offsetBy: toMaxLength)
+-      return String(self[...endIndex])
+-    }
+-
+-    return self
+-  }
+-
+   /**
+    Truncates a response body for inclusion in an error message. The message reaches JavaScript and
+    crash reporters, so an unbounded body (typically an HTML error page) must not be embedded whole.
+@@ -482,12 +469,8 @@
+     request.setValue("true", forHTTPHeaderField: "Expo-JSON-Error")
+     request.setValue(config.runtimeVersion, forHTTPHeaderField: "Expo-Runtime-Version")
+-
+-    if let previousFatalError = ErrorRecovery.consumeErrorLog(logger: logger) {
+-      // some servers can have max length restrictions for headers,
+-      // so we restrict the length of the string to 1024 characters --
+-      // this should satisfy the requirements of most servers
+-      request.setValue(previousFatalError.truncate(toMaxLength: 1024), forHTTPHeaderField: "Expo-Fatal-Error")
+-    }
++
++    // Rotate the one-shot upload buffer locally. Never put a crash in an OTA request.
++    _ = ErrorRecovery.consumeErrorLog(logger: logger)
+-
++
+     for (key, value) in config.requestHeaders {
+       request.setValue(value, forHTTPHeaderField: key)
