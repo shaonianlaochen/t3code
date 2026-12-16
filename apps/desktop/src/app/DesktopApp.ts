@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -423,6 +424,18 @@ const startup = Effect.gen(function* () {
     Effect.catchCause((cause) => fatalStartupCause("whenReady", cause)),
   );
   yield* logStartupInfo("app ready");
+  // Clerk normally registers the OS handler. A dev checkout must never take over installed links.
+  if (
+    !T3_CONNECT_INCLUDED &&
+    environment.platform === "win32" &&
+    environment.isPackaged &&
+    !environment.isDevelopment
+  ) {
+    const scheme = ElectronProtocol.getDesktopScheme(environment.isDevelopment);
+    const registered = yield* electronApp.setAsDefaultProtocolClient(scheme);
+    if (!registered)
+      yield* Effect.logWarning("Desktop links are unavailable or handled by another application.");
+  }
   if (environment.platform === "linux") {
     const selectedBackend = yield* safeStorage.selectedStorageBackend;
     yield* logStartupInfo("safe storage ready", {

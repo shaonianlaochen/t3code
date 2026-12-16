@@ -203,6 +203,9 @@ export const make = ElectronApp.of({
     function (protocol, path, args) {
       return Effect.sync(() => {
         if (path === undefined) {
+          // Only fill an unassigned scheme. Another installation may own the same URL scheme.
+          if (Electron.app.isDefaultProtocolClient(protocol)) return true;
+          if (Electron.app.getApplicationNameForProtocol(`${protocol}://`)) return false;
           return Electron.app.setAsDefaultProtocolClient(protocol);
         }
         return Electron.app.setAsDefaultProtocolClient(protocol, path, [...(args ?? [])]);

@@ -1,3 +1,6 @@
+import { createAdvertisedEndpoint } from "@t3tools/shared/advertisedEndpoint";
+import { resolveAdvertisedEndpointPairingUrl } from "../components/settings/ConnectionsSettings.logic";
+import { resolveHostedPairingUrl } from "../components/settings/pairingUrls";
 import { expect, it, vi } from "vite-plus/test";
 import { hasCloudPublicConfig, resolveRelayTracingConfig } from "./publicConfig.ts";
 
@@ -16,4 +19,22 @@ it("ignores legacy Clerk, relay and tracing settings", () => {
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it("keeps Tailscale HTTPS QR and copy links on the advertised origin", () => {
+  const httpBaseUrl = "https://desk.example.ts.net:4443";
+  const endpoint = createAdvertisedEndpoint({
+    id: "tailscale-magicdns:" + httpBaseUrl,
+    label: "Tailscale HTTPS",
+    provider: { id: "tailscale", label: "Tailscale", kind: "private-network", isAddon: true },
+    httpBaseUrl,
+    reachability: "private-network",
+    source: "desktop-addon",
+    hostedHttpsCompatibility: "compatible",
+  });
+  expect(endpoint.compatibility.hostedHttpsApp).toBe("compatible");
+  expect(resolveHostedPairingUrl(httpBaseUrl, "PAIRCODE")).toBeNull();
+  expect(resolveAdvertisedEndpointPairingUrl(endpoint, "PAIRCODE")).toBe(
+    httpBaseUrl + "/pair#token=PAIRCODE",
+  );
 });
