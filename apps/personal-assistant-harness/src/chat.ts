@@ -1,0 +1,125 @@
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import type * as SqlClient from "effect/sql/SqlClient";
+import { Failure, Persona, type Settings } from "./config.ts";
+import { Usage, type Message, type Result } from "./responses.ts";
+
+const personaJson = Schema.fromJsonString(Persona);
+const readPersona = Schema.decodeEffect(personaJson);
+const writePersona = Schema.encodeEffect(personaJson);
+const writeUsage = Schema.encodeEffect(Schema.fromJsonString(Usage));
+
+interface Session {
+  persona: string;
+  provider: string;
+  model: string;
+  effort: string | null;
+}
+interface Turn {
+  seq: number;
+  request_id: string;
+  user_text: string;
+  assistant_text: string | null;
+  state: "pending" | "completed" | "failed" | "interrupted";
+  error: string | null;
+  actual_model: string | null;
+  created_at: string;
+}
+const conflict = (detail: string) => new Failure({ status: 409, detail });
+
+export const makeChat = Effect.fn("Chat.make")(function* (
+  sql: SqlClient.SqlClient,
+  settings: Settings,
+  respond: (persona: Persona, input: readonly Message[]) => Effect.Effect<Result>,
+) {
+  const random = yield* SecureRandom.SecureRandom;
+  const { chat, personas } = settings;
+  const create = Effect.fn("Chat.create")(function* (personaId: string) {
+    const persona = personas.find((p) => p.id === personaId);
+    if (!persona) return yield* new Failure({ status: 404, detail: "persona_not_found" });
+    const id = yield* random.uuidV4();
+    const snapshot = yield* writePersona(persona);
+    yield* sql`INSERT INTO conversations(id,persona,provider,model,effort)
+      VALUES(${id},${snapshot},${chat.provider},${chat.model},${chat.effort ?? null})`;
+    return { id };
+  });
+  const session = Effect.fn("Chat.session")(function* (id: string) {
+    const [row] = yield* sql<Session>`SELECT * FROM conversations WHERE id=${id}`;
+    if (!row) return yield* new Failure({ status: 404, detail: "conversation_not_found" });
+    return { ...row, persona: yield* readPersona(row.persona) };
+  });
+  const turns = (id: string, key?: string) => sql<Turn>`
+    SELECT seq,request_id,user_text,assistant_text,state,error,actual_model,created_at
+    FROM turns WHERE conversation_id=${id} ${key ? sql`AND request_id=${key}` : sql``}
+    ORDER BY seq`;
+  const history = Effect.fn("Chat.history")(function* (id: string) {
+    const { persona } = yield* session(id);
+    return { id, persona_id: persona.id, name: persona.name, turns: yield* turns(id) };
+  });
+  const begin = Effect.fn("Chat.begin")(function* (id: string, key: string, text: string) {
+    const row = yield* session(id);
+    const [previous] = yield* turns(id, key);
+    if (previous) {
+      if (previous.user_text !== text) return yield* conflict("request_id_reused");
+      return { previous };
+    }
+    if (
+      row.provider !== chat.provider ||
+      row.model !== chat.model ||
+      row.effort !== (chat.effort ?? null)
+    )
+      return yield* conflict("target_changed");
+    const pending = yield* sql`SELECT 1 FROM turns WHERE conversation_id=${id} AND state='pending'`;
+    if (pending.length) return yield* conflict("conversation_busy");
+    const recent = yield* sql<{ user_text: string; assistant_text: string }>`
+      SELECT user_text,assistant_text FROM turns WHERE conversation_id=${id}
+      AND state='completed' ORDER BY seq DESC LIMIT ${chat.history_turns ?? 12}`;
+    yield* sql`INSERT INTO turns(conversation_id,request_id,user_text,state) VALUES(${id},${key},${text},'pending')`;
+    const input: Message[] = [];
+    for (const turn of recent.toReversed()) {
+      input.push(
+        { role: "user", content: turn.user_text },
+        { role: "assistant", content: turn.assistant_text },
+      );
+    }
+    input.push({ role: "user", content: text });
+    return { persona: row.persona, input };
+  });
+  const finish = Effect.fn("Chat.finish")(function* (id: string, key: string, result: Result) {
+    const usage = result.usage ? yield* writeUsage(result.usage) : null;
+    yield* sql`UPDATE turns SET state=${result.error ? "failed" : "completed"},assistant_text=${result.text ?? null},
+      error=${result.error ?? null},response_id=${result.responseId ?? null},actual_model=${result.model ?? null},usage=${usage}
+      WHERE conversation_id=${id} AND request_id=${key} AND state='pending'`;
+  });
+  const send = Effect.fn("Chat.send")(function* (id: string, key: string, text: string) {
+    // A disconnect may interrupt the upstream request, never the two durable transitions.
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const context = yield* sql.withTransaction(begin(id, key, text));
+        if (context.previous) return context.previous;
+        const exit = yield* Effect.exit(restore(respond(context.persona, context.input)));
+        yield* finish(id, key, Exit.isSuccess(exit) ? exit.value : { error: "outcome_unknown" });
+        const [turn] = yield* turns(id, key);
+        if (!turn) return yield* Effect.die("lost turn");
+        return turn;
+      }),
+    );
+  });
+  const usage = sql`SELECT provider,model AS requested_model,effort,actual_model,
+    count(*) AS turns, count(*) FILTER(WHERE state='completed') AS completed,
+    count(*) FILTER(WHERE state='failed') AS failed,
+    count(*) FILTER(WHERE state='interrupted') AS interrupted,
+    count(*) FILTER(WHERE state='pending') AS pending,
+    count(usage) AS metered,
+    sum(usage ->> '$.input_tokens') AS input_tokens,
+    sum(usage ->> '$.output_tokens') AS output_tokens,
+    sum(usage ->> '$.input_tokens_details.cached_tokens') AS cached_tokens,
+    sum(usage ->> '$.input_tokens_details.cache_write_tokens') AS cache_write_tokens,
+    sum(usage ->> '$.output_tokens_details.reasoning_tokens') AS reasoning_tokens
+    FROM turns JOIN conversations ON conversation_id=conversations.id
+    GROUP BY provider,model,effort,actual_model ORDER BY provider,model,effort,actual_model`;
+  return { create, history, send, usage, personas: personas.map(({ id, name }) => ({ id, name })) };
+});
+export type Chat = Effect.Success<ReturnType<typeof makeChat>>;

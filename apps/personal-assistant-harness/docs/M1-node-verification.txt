@@ -1,0 +1,176 @@
+M1 Node 0.1.1 / 2026-12-16 UTC
+feature/personal-assistant
+81ae229fadbf10b7bc64a25a7b7417e896564d19
+v26.13.1 / SQLite 3.54.1 / linux x64
+flock from util-linux 2.41.5
+vp v1.8.0
+
+Local vite-plus:
+  vite-plus  v1.8.0
+
+Tools:
+  vite      v8.3.8
+  rolldown  v1.2.19
+  vitest    v5.1.1
+  oxfmt     v0.79.0
+  oxlint    v1.94.0
+  tsrs      v7.1.0-beta.tsrs4
+  tsdown    v0.23.4
+
+12.14.0
+$ vp i --offline --ignore-scripts --frozen-lockfile
+Scope: all 46 workspace projects
+✓ Lockfile passes supply-chain policies (verified 8m ago)
+Lockfile is up to date, resolution step is skipped
+Packages: +4
+++++
+Progress: resolved 4, reused 0, downloaded 0, added 4, done
+Agent skills awaiting approval: e2e.
+Run "pnpm approve" to review them.
+Done in 821ms using pnpm v12.14.0
+$ vp fmt --check src vite.config.ts package.json tsconfig.json README.md
+Checking formatting...
+
+All matched files use the correct format.
+Finished in 220ms on 13 files using 4 threads.
+$ vp lint src vite.config.ts
+OK
+~/apps/personal-assistant-harness$ effect-tsgo tsrs --noEmit ⊘ cache disabled
+
+~/apps/personal-assistant-harness$ vp test run --config ../../vite.config.ts --dir src ⊘ cache disabled
+
+ RUN  v5.1.1 /workspace/t3code-personal-assistant/apps/personal-assistant-harness
+
+
+ Test Files  1 passed (1)
+      Tests  18 passed (18)
+   Start at  18:16:04
+   Duration  2.13s (tests 85%, setup 7%, import 7%, transform 1%)
+
+
+~/apps/personal-assistant-harness$ vp pack ⊘ cache disabled
+ℹ entry: src/bin.ts, src/demo.ts
+ℹ target: node24
+ℹ tsconfig: tsconfig.json
+ℹ Build start
+ℹ Cleaning 9 files
+ℹ Granting execute permission to dist/bin.mjs
+ℹ Granting execute permission to dist/demo.mjs
+ℹ dist/bin.mjs                    498.89 kB │ gzip: 122.63 kB
+ℹ dist/demo.mjs                     3.53 kB │ gzip:   1.63 kB
+ℹ dist/package-BdT5QKt7.mjs         1.35 MB
+ℹ dist/third-party-licenses.json    6.97 kB │ gzip:   1.68 kB
+ℹ dist/package.json                 0.21 kB │ gzip:   0.16 kB
+ℹ 5 files, total: 1.86 MB
+✔ Build complete in 483ms
+
+~/apps/personal-assistant-harness$ node dist/demo.mjs ⊘ cache disabled
+[模拟 · 白璃] 今天讨论读书计划。
+重启后恢复首轮，同一请求重放未增加轮次。
+[模拟 · 白璃] 先读第一章。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+
+package: @t3tools/personal-assistant-harness@0.1.1
+Tarball Contents
+bin.mjs
+demo.mjs
+examples/mock.toml
+LICENSE
+package-BdT5QKt7.mjs
+package.json
+README.md
+third-party-licenses.json
+Tarball Details
+<temp>/t3tools-personal-assistant-harness-0.1.1.tgz
+f4c2c5cb669e0b7aeeca79717aff8455bce19d694bc528f33541d08b4ceef931  t3tools-personal-assistant-harness-0.1.1.tgz
+Notices [
+  '@effect/platform-node 4.1.6 MIT',
+  '@effect/platform-node-shared 4.1.6 MIT',
+  'effect 4.1.6 MIT',
+  'smol-toml 1.9.1 BSD-3-Clause',
+  'ws 8.22.0 MIT'
+]
+Self-contained manifest & file check OK
+Unpacked / v26.13.1 / SQLite 3.54.1
+assistant-harness v0.1.1
+[模拟 · 白璃] 今天讨论读书计划。
+重启后恢复首轮，同一请求重放未增加轮次。
+[模拟 · 白璃] 先读第一章。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+Unpacked / v24.22.3 / SQLite 3.54.1
+assistant-harness v0.1.1
+[模拟 · 白璃] 今天讨论读书计划。
+重启后恢复首轮，同一请求重放未增加轮次。
+[模拟 · 白璃] 先读第一章。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+Offline npm install in empty client
+
+added 1 package in 320ms
+assistant-harness v0.1.1
+Credential isolation (synthetic env only)
+No dedicated key: exit 1 before creating database, no fallback
+Cross-version loopback comparisons and lock exclusion
+f49f69d462b85bc843e8feff6fa6dc05ef62f1f12f8315e70db8e80550ec6a81  personal_assistant_harness-0.1.0-py3-none-any.whl
+Legacy lock blocks Node
+Legacy 0.1.0 wrote one turn
+Oversize JSON refused
+Node lock blocks legacy
+8 HTTP comparisons identical including old history and replay
+Rollback read: 8 identical HTTP comparisons, two turns, integrity ok
+M0 SHA256SUMS OK
+73e40df316b6e274d6a85ab5a424bca4cb69e504
+Verification finished

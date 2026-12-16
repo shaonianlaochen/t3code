@@ -1,75 +1,72 @@
 # Personal Assistant Harness · M1
 
-单用户本机文字聊天运行时。独立版本 0.1.0。使用 Linux、CPython 3.13、支持 WAL、JSON 和 FTS5 trigram 的 SQLite（建议 3.46 或更新）。当前依赖 Linux 文件锁，尚未提供 Windows 原生服务。无需启动 T3、Node 或外部数据库。无产品遥测和默认外部网络请求。
+单用户本机文字聊天服务，使用 TypeScript 和 Node.js。运行环境为 Linux、Node.js 24.22.3 或更新版本，以及 util-linux 提供的 `/usr/bin/flock`。SQLite 由 Node 内置，启动时检查 WAL 和 FTS5 trigram。无需 Python、外部数据库或运行中的 T3。默认示例只在本机回声，无产品遥测。
 
-## 无密钥体验
+## 运行演示
 
-在应用目录或解压后的源码包中使用 uv。演示自动创建临时目录和本地认证令牌，只使用模拟人格。它启动两个先后运行的短时进程，在本机真实 HTTP 上验证聊天、重启续聊、重放与用量，结束后关闭服务并清理演示数据。
+独立发行包解压后进入 `package/`，直接执行 `node demo.mjs`。在已安装工作区依赖的源码树中，从 `apps/personal-assistant-harness/` 开始执行以下命令。
 
-~~~bash
-uv sync --locked --python 3.13
-uv run --locked python examples/demo.py
-~~~
+```sh
+vp run build
+cd dist
+node demo.mjs
+```
 
-## 本机交互
+演示只给子进程传入随机本地令牌。它使用临时目录和随机回环端口，发送首条消息，关闭并重启服务，核对历史、重放同一请求，再续聊一轮。两轮均成功且计量轮数为零时通过，退出后清理演示数据。
 
-配置保存在私有目录，实例 ID、名称、表达指令均从 TOML 读取。示例中的白璃仅是首个实例。可追加多个不同 ID 的 [[personas]]。下列命令只启用模拟模式，本地令牌每次随机生成，退出 shell 后失效。要保留数据使用相同的数据目录。
+## 启动本机服务
 
-~~~bash
+以下命令在发行包的 `package/` 或构建后的 `dist/` 中运行。将令牌安全传给同一用户的本机客户端，避免粘贴到聊天或日志。示例的白璃是配置实例，可添加不同 ID 的 `[[personas]]`。
+
+```sh
 umask 077
 home="$HOME/.local/share/personal-assistant-harness"
 mkdir -p "$home"
 cp -n examples/mock.toml "$home/chat.toml"
-export HARNESS_LOCAL_TOKEN="$(uv run --locked python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-uv run --locked assistant-harness --config "$home/chat.toml" --data-dir "$home/data"
-~~~
+export HARNESS_LOCAL_TOKEN="$(node -p 'crypto.randomBytes(32).toString("hex")')"
+node bin.mjs --config "$home/chat.toml" --data-dir "$home/data" --port 8787
+```
 
-服务仅监听 127.0.0.1，默认端口 8787。所有接口需要 Authorization Bearer 本地令牌，至少 32 个可见非空格 ASCII 字符。不同于上游 API 密钥。本阶段是同一可信用户的本地接口，不能对外暴露或用作多用户隔离层。SQLite 保存明文会话，使用受控私有目录。单数据目录只允许一个实例。以下 Python 示例可在拥有同一本地令牌的客户端运行，保存 cid 可在重启后继续。
+仅监听 127.0.0.1，默认端口 8787。每个接口要求 `Authorization: Bearer <本地令牌>`，令牌至少 32 个可见非空格 ASCII 字符。只允许本机 Host。数据目录保存明文 SQLite 会话，每个目录仅允许一个进程运行。不要将服务暴露到公网。升级前停止旧实例并备份完整数据目录和 TOML，沿用原目录即可读取 0.1.0 的会话。退出使用 Ctrl+C。
 
-~~~python
-import os
-from uuid import uuid4
-import httpx
+| 请求                                | 输入和结果                                                          |
+| ----------------------------------- | ------------------------------------------------------------------- |
+| GET /v1/personas                    | 返回实例 ID 和名称                                                  |
+| POST /v1/conversations              | `{"persona_id":"baili"}`，成功返回 201 和会话 id                    |
+| GET /v1/conversations/:id           | 读取创建时的人格名称与全部轮次                                      |
+| POST /v1/conversations/:id/messages | JSON 包含 request_id 和 text。每次新发送生成一个 UUID。返回本轮记录 |
+| GET /v1/usage                       | 按提供方、请求模型、强度与实际模型汇总                              |
 
-headers = {"Authorization": "Bearer " + os.environ["HARNESS_LOCAL_TOKEN"]}
-with httpx.Client(base_url="http://127.0.0.1:8787/v1/", headers=headers, trust_env=False, timeout=90) as c:
-    persona = c.get("personas").raise_for_status().json()[0]
-    cid = c.post("conversations", json={"persona_id": persona["id"]}).raise_for_status().json()["id"]
-    print(cid)
-    message = {"request_id": str(uuid4()), "text": "你好"}
-    result = c.post(f"conversations/{cid}/messages", json=message).raise_for_status()
-    print(result.json()["assistant_text"])
-    print(c.get(f"conversations/{cid}").raise_for_status().json())
-    print(c.get("usage").raise_for_status().json())
-~~~
+JSON 请求体上限 256 KiB，消息去除首尾空白后为 1 至 16000 个 Unicode 码点。相同请求号和文本返回原状态，异文或同一会话另有请求处理中返回 409。处理中的重放返回 202，成功返回 200。不同会话可并发。修改人格配置只影响新会话。切换提供方、模型或推理强度时，旧会话保留可读并拒绝新发送。
 
-- 会话在创建时保存人格快照、提供方、模型与推理强度。修改人格配置重启后影响新会话。原会话遇到不同模型配置会拒绝继续，不自动更换模型。各人格共享同一用户权限，不从另一会话拼接上下文。
-- 发送请求带客户端 UUID，先保存用户输入，然后释放事务并调用模型。相同会话同一请求与相同文本返回已有状态，异文冲突 409。处理中重放返回 202，同会话另一个并发请求返回 409。不同会话可并发。
-- 上游失败返回 502 和脱敏错误，不自动重试。重启后未完成的请求标为 interrupted，重放返回 409。先查会话及上游账单，确认后才能以新 ID 重发。仅最近 history_turns 个成功轮次参与后续生成，默认 12。
-- Usage 按提供方、请求模型、强度和实际返回模型汇总。metered 为有上游用量的轮数，求和仅含有报告的字段，全部缺失返回 null。缓存与推理为明细，不能再加到输入或输出总计中。模拟回声无真实 Token。M1 不估算美元费用，不执行预算控制。
+上游失败返回 502 和脱敏错误。重启时遗留请求标记为 interrupted，重放返回 409。无自动重试。结果不确定时请先查历史和上游账单，再决定是否以新 ID 重发。用量只累计有报告的字段，完全缺失返回 null。metered 计有用量报告的轮次。缓存和推理属于明细，不能重复相加。M1 不估算费用或执行预算控制。
 
 ## 官方 OpenAI Responses API
 
-用户确认项目、模型、费用和出站数据范围后，才在私有副本中替换整个 [chat] 段。下列配置是待核实候选，未验证具体项目可用性。保留 [[personas]]。已有模拟会话不会转发给远端，请新建会话。
+仅在确认模型权限、费用和出站范围后，把私有 TOML 的整个 `[chat]` 段替换为以下配置并新建会话。示例模型是待核实候选。
 
-~~~toml
+```toml
 [chat]
 provider = "openai"
 model = "gpt-6.2-sol"
 effort = "medium"
 max_output_tokens = 1024
 history_turns = 12
-~~~
+```
 
-由用户通过私有进程环境注入 HARNESS_OPENAI_API_KEY。禁止写入仓库、TOML、命令行参数或聊天。运行时只在 openai 模式读取这个专用变量，不从其他服务、通用 OPENAI_API_KEY、代理配置或 .env 取用。未提供则拒绝启动，服务端不接受客户端修改目标或凭据。模型目标固定为 https://api.openai.com/v1/responses，HTTPX 直接调用官方 REST，关闭自动重定向，不暴露密钥和上游错误正文。只提交人格指令、有限历史与本轮文本，store=false 不能保证供应商零留存。当前不支持流式响应、工具或后台任务。
+只在 openai 模式通过私有进程环境提供 `HARNESS_OPENAI_API_KEY`。缺少专用密钥会拒绝启动。请勿写入仓库、TOML、命令行参数或聊天。服务不加载其他服务的凭据，不自动换账号或模型。请求固定发往 https://api.openai.com/v1/responses，禁用自动重定向，超时 60 秒。提交人格指令、最近成功轮次和当前文本。设置 store=false 仍受供应商数据保留政策约束。
 
-## 测试与独立构建
+## 工作区测试及独立打包
 
-~~~bash
-uv run --locked pytest -q
-uv run --locked ruff check src tests examples
-uv run --locked ruff format --check src tests examples
-uv build
-~~~
+从应用源码目录执行。工作区使用根目录固定的 Node.js 和 pnpm 版本。构建将运行依赖打入 ESM 产物，生成独立清单、许可证及示例。请整体保留发行目录中的共享代码块。
 
-uv.lock 锁定本项目运行及开发依赖。源码包包含示例、测试与锁文件。Wheel 仅包含运行时代码和发行元数据。版本独立于 T3。测试使用模拟 HTTP 传输，无需真实 API 凭据。M0 历史证据和 M1 评审记录位于 Monorepo 的 docs 目录，不随包发布。
+```sh
+vp run typecheck
+vp lint src vite.config.ts
+vp run test
+vp run build
+vp run demo
+(cd dist && pnpm pack --pack-destination /tmp)
+```
+
+测试使用隔离 SQLite 和模拟上游，演示使用本机 HTTP。历史评审与迁移证据保存在源码树的 docs 目录，发行包不含这些资料。

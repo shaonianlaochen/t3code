@@ -1,0 +1,29 @@
+{
+  "name": "@t3tools/personal-assistant-harness",
+  "version": "0.1.1",
+  "private": true,
+  "bin": {
+    "assistant-harness": "./dist/bin.mjs"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "vp pack",
+    "start": "node dist/bin.mjs",
+    "demo": "node dist/demo.mjs",
+    "dev": "node src/bin.ts",
+    "test": "vp test run --config ../../vite.config.ts --dir src",
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@t3tools/shared": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "smol-toml": "1.9.1",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.22.3"
+  }
+}
