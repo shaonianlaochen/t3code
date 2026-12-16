@@ -1,0 +1,61 @@
+Resolved 25 packages in 0.86ms
+Resolved 25 packages in 1ms
+Checked 24 packages in 0.59ms
+All checks passed!
+8 files already formatted
+................                                                         [100%]
+16 passed in 6.20s
+Building source distribution...
+Building wheel from source distribution...
+Successfully built <temp>/release/personal_assistant_harness-0.1.0.tar.gz
+Successfully built <temp>/release/personal_assistant_harness-0.1.0-py3-none-any.whl
+Resolved 25 packages in 0.85ms
+   Building personal-assistant-harness @ file://<temp>/unpack/personal_assistant_harness-0.1.0
+      Built personal-assistant-harness @ file://<temp>/unpack/personal_assistant_harness-0.1.0
+Prepared 1 package in 3ms
+Uninstalled 1 package in 0.23ms
+Installed 1 package in 1ms
+ ~ personal-assistant-harness==0.1.0 (from file://<temp>/unpack/personal_assistant_harness-0.1.0)
+................                                                         [100%]
+16 passed in 5.38s
+Resolved 25 packages in 0.80ms
+Using CPython 3.13.5 interpreter at: /usr/bin/python3
+Creating virtual environment at: <temp>/wheelenv
+Activate with: source <temp>/wheelenv/bin/activate
+Using Python 3.13.5 environment at: <temp>/wheelenv
+Resolved 17 packages in 6.65s
+Installed 17 packages in 6ms
+ + annotated-doc==0.0.7
+ + annotated-types==0.8.0
+ + anyio==4.16.0
+ + certifi==2026.11.20
+ + click==8.5.1
+ + fastapi==0.168.1
+ + h11==0.16.0
+ + httpcore==1.0.9
+ + httpx==0.29.0
+ + idna==3.22
+ + opentelemetry-api==1.46.1
+ + pydantic==2.14.4
+ + pydantic-core==2.50.5
+ + starlette==1.10.0
+ + typing-extensions==4.16.0
+ + typing-inspection==0.4.5
+ + uvicorn==0.57.0
+Using Python 3.13.5 environment at: <temp>/wheelenv
+Resolved 1 package in 1ms
+Prepared 1 package in 2ms
+Installed 1 package in 1ms
+ + personal-assistant-harness==0.1.0 (from file://<temp>/release/personal_assistant_harness-0.1.0-py3-none-any.whl)
+Using Python 3.13.5 environment at: <temp>/wheelenv
+Checked 18 packages in 1ms
+All installed packages are compatible
+installed wheel wheelenv/lib/python3.13/site-packages/assistant_harness/__init__.py
+3.13.5 3.46.1
+[模拟 · 白璃] 今天讨论读书计划。
+重启后恢复首轮，同一请求重放未增加轮次。
+[模拟 · 白璃] 先读第一章。
+Usage {'provider': 'mock', 'requested_model': 'echo', 'effort': None, 'actual_model': 'echo', 'turns': 2, 'completed': 2, 'failed': 0, 'interrupted': 0, 'pending': 0, 'metered': 0, 'input_tokens': None, 'output_tokens': None, 'cached_tokens': None, 'cache_write_tokens': None, 'reasoning_tokens': None}
+f49f69d462b85bc843e8feff6fa6dc05ef62f1f12f8315e70db8e80550ec6a81  personal_assistant_harness-0.1.0-py3-none-any.whl
+f9b4188360cc7a3ce65a2077e541d164a99a9e4a0c42e6ca2fde29b03533e577  personal_assistant_harness-0.1.0.tar.gz
+package contents OK
