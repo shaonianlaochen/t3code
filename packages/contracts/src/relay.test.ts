@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { RelayDeviceRegistrationRequest } from "./relay.ts";
+import { RelayApi, RelayDeviceRegistrationRequest } from "./relay.ts";
 
 const decodeDevice = Schema.decodeUnknownExit(RelayDeviceRegistrationRequest);
 const device = {
@@ -31,4 +31,9 @@ describe("mobile device platforms", () => {
       })._tag,
     ).toBe("Failure");
   });
+});
+
+it("does not expose legacy crash ingestion to relay clients", () => {
+  expect(RelayApi.groups).not.toHaveProperty("mobileTelemetry");
+  expect(RelayApi.groups).toHaveProperty("mobile");
 });

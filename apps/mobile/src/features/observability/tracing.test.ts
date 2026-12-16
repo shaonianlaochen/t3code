@@ -7,8 +7,21 @@ import { vi } from "vite-plus/test";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 
-import { setConnectionTracesEnabled } from "./diagnosticsSetting";
+import { saveConnectionTracesPreference } from "./diagnosticsSetting";
 import * as Tracing from "./tracing";
+
+vi.mock("expo-secure-store", () => {
+  let value: string | null = null;
+  return {
+    getItemAsync: async () => value,
+    setItemAsync: async (_key: string, grant: string) => {
+      value = grant;
+    },
+    deleteItemAsync: async () => {
+      value = null;
+    },
+  };
+});
 
 vi.mock("expo-constants", () => ({
   default: {
@@ -33,7 +46,6 @@ const layerTracingTo = (fetchFn: typeof fetch) =>
   ).pipe(Layer.provide(layerRemoteHttpClient(fetchFn)));
 
 it.effect.each([false, true])("gates relay sends and preserves typed failures (%s)", (enabled) => {
-  setConnectionTracesEnabled(enabled);
   const fetchFn = vi.fn<typeof fetch>(async () => new Response(null, { status: 202 }));
   const layerTracing = layerTracingTo(fetchFn);
   const failure = { durationNanos: 1n };
@@ -53,7 +65,8 @@ it.effect.each([false, true])("gates relay sends and preserves typed failures (%
     ),
   ).pipe(Layer.provide(layerTracing));
 
-  return Layer.build(layerTracedApplication).pipe(
+  return Effect.promise(() => saveConnectionTracesPreference(enabled)).pipe(
+    Effect.andThen(Layer.build(layerTracedApplication)),
     Effect.scoped,
     Effect.andThen(
       Effect.sync(() => {

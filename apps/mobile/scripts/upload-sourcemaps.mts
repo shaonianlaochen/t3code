@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: `ota <dist>` after `eas update --emit-metadata`, or `build` from eas-build-on-success.
+// Manual use only. Run `ota <dist>` after `eas update --emit-metadata`, or `build` for a native build.
 // Problems are warnings, never failures: an unreadable stack is not worth failing a release over.
 import {
   buildDsymUpload,

@@ -891,6 +891,30 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
   );
 
   it.live.skipIf(windowsHost)(
+    "blocks Claude reset redemption using a stale snapshot after usageAccess is revoked",
+    () =>
+      Effect.gen(function* () {
+        const { registry, mutator, instanceId, entry } = yield* makeClaudeResetRegistry(
+          { result: "reset", usageFailsAfterClaim: false },
+          "allowed",
+        );
+        const instance = yield* registry.getInstance(instanceId);
+        expect(instance).toBeDefined();
+        const before = yield* instance!.snapshot.refresh;
+        expect(before.usageLimits?.resetCredits?.nextCreditId).toBe("grant_a");
+
+        // Revoke usageAccess without refreshing the snapshot first.
+        yield* mutator.reconcile({ [instanceId]: { ...entry, usageAccess: "denied" } });
+        const outcome = yield* instance!.consumeResetCredit!(undefined).pipe(Effect.result);
+        expect(outcome).toMatchObject({ _tag: "Success", success: "noCredit" });
+        // Usage stays at 100% because no reset POST was sent.
+        expect((yield* instance!.snapshot.getSnapshot).usageLimits?.windows[0]?.usedPercent).toBe(
+          100,
+        );
+      }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),
+  );
+
+  it.live.skipIf(windowsHost)(
     "reports Claude's answer when a claim changed nothing and the re-probe fails",
     () =>
       Effect.gen(function* () {
