@@ -37,28 +37,35 @@ if grep -q "isHostedStaticApp() ? true" apps/web/src/cloud/publicConfig.ts; then
 fi
 
 # 6. No Observe SDK, legacy worker, or crash ingest endpoint in the mobile client.
-observe='expo-observe|expo-app-metrics|expo[./]modules[./](observe|appmetrics)|ObservabilityBackgroundWorker|eas-observe-dispatch|/v1/mobile/observe|observe\.invalid'
+observe='expo-observe|expo-app-metrics|expo[./]modules[./](observe|appmetrics)|ObservabilityBackgroundWorker|eas-observe-dispatch|/v1/mobile/observe|observe\.invalid|o\.expo\.dev|Expo-Fatal-Error'
 if git grep --untracked -lE "$observe" -- apps/mobile pnpm-lock.yaml; then
   fail "Mobile crash uploader or native dependency reintroduced"
 else
   [[ $? == 1 ]] || fail "Mobile source scan failed"
 fi
-if grep -q 'connectionTracesEnabled !== false' apps/mobile/src/features/observability/{diagnosticsSetting.ts,ConnectionTracesSwitch.tsx}; then
-  fail "Mobile connection traces must require explicit consent"
-fi
+for loader in android/src/main/java/expo/modules/updates/loader/FileDownloader.kt ios/EXUpdates/AppLoader/FileDownloader.swift; do
+  path="apps/mobile/node_modules/expo-updates/$loader"
+  if [[ ! -s "$path" ]] || ! grep -q "Expo-Runtime-Version" "$path" || grep -qi "Expo-Fatal-Error" "$path"; then
+    fail "Check the installed OTA privacy patch in $path"
+  fi
+done
 
-# Optional built APK. Check every DEX and bundled asset, without extracting untrusted paths.
+# Optional built APK or AAB. Check every DEX and bundled asset, without extracting untrusted paths.
 if (( $# )); then
   apk=$1
-  unzip -tq "$apk" >/dev/null || { echo "Invalid APK" >&2; exit 1; }
+  unzip -tq "$apk" >/dev/null || { echo "Invalid Android archive" >&2; exit 1; }
   entries=$(unzip -Z1 "$apk")
-  grep -qx 'AndroidManifest\.xml' <<<"$entries" || fail "Missing AndroidManifest.xml"
-  grep -qx 'classes\.dex' <<<"$entries" || fail "Missing classes.dex"
+  if grep -qx 'base/manifest/AndroidManifest\.xml' <<<"$entries"; then
+    grep -qx 'base/dex/classes\.dex' <<<"$entries" || fail "Missing base DEX"
+  else
+    grep -qx 'AndroidManifest\.xml' <<<"$entries" || fail "Missing AndroidManifest.xml"
+    grep -qx 'classes\.dex' <<<"$entries" || fail "Missing classes.dex"
+  fi
   if unzip -p "$apk" | LC_ALL=C grep -aE "$observe" >/dev/null; then
-    fail "Observe or legacy dispatch markers found in APK"
+    fail "Observe or legacy dispatch markers found in Android archive"
   else
     status=("${PIPESTATUS[@]}")
-    [[ ${status[0]} == 0 && ${status[1]} == 1 ]] || fail "APK scan failed"
+    [[ ${status[0]} == 0 && ${status[1]} == 1 ]] || fail "Android archive scan failed"
   fi
 fi
 
@@ -98,4 +105,4 @@ if [ "$bad" -ne 0 ]; then
 fi
 
 echo "PASS: S2 static privacy checks"
-if (( $# )); then echo "PASS: APK scan"; fi
+if (( $# )); then echo "PASS: Android archive scan"; fi

@@ -11,7 +11,7 @@ The server sends usage events to `ingest.t3.codes` under a hashed random install
 - **Server / CLI**: Set `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1` before starting (`DO_NOT_TRACK=1` takes precedence). CI environments (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`) disable telemetry by default unless `T3CODE_TELEMETRY_ENABLED=true`.
 - **Desktop app**: Export `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1` in your shell profile (macOS/Linux) or user environment variables (Windows) and restart.
 - **Managed policy**: Administrators can set `"telemetry": false` in [managed policy](./managed-policy.md#other-capabilities) for servers and desktop apps.
-- The **mobile app** keeps startup crash logs on the device. Automatic crash reporting has been removed. Where available, **Send connection traces** is off by default under **Settings → About T3 Code → Diagnostics**. If the app cannot save your choice, sending stops for the current session. Retry before restarting to save the change.
+- The **mobile app** keeps startup crash logs on the device. Automatic crash reporting has been removed. Where available, **Send connection traces** is off by default under **Settings → About T3 Code → Diagnostics**. After upgrading from an earlier version, turn tracing on again if you want to share connection diagnostics. If the app cannot save your choice, sending stops for the current session. Retry before restarting to save the change.
 
 ## Relay connection diagnostics
 

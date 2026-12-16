@@ -63,39 +63,33 @@ function fixture() {
   return { state, layer };
 }
 
-it.effect("never resurrects a revoked grant on partial read or unrelated save", () => {
-  const { state, layer } = fixture();
-  return Effect.gen(function* () {
-    const store = yield* Preferences.MobilePreferencesStore;
-    expect((yield* store.load).connectionTracesEnabled).toBe(true);
-    state.failWrite = true;
-    yield* store.savePatch({ connectionTracesEnabled: false });
-    expect(state.fallback).not.toBeNull();
-    state.failWrite = false;
-    state.failSecureRead = true;
-    expect(yield* store.load).toMatchObject({ language: "zh", connectionTracesEnabled: false });
-    yield* store.savePatch({ language: "en" });
-    state.failSecureRead = false;
-    expect(yield* store.load).toMatchObject({ language: "en", connectionTracesEnabled: false });
-  }).pipe(Effect.provide(layer));
-});
-
 it.effect.each([
+  "missing fallback",
+  "locked fallback",
   "database offline",
   "invalid database",
   "invalid fallback",
   "tied revocation",
-] as const)("keeps other preferences but refuses uncertain authorization (%s)", (scenario) => {
+] as const)("never imports old trace consent into restored preferences (%s)", (scenario) => {
   const { state, layer } = fixture();
   state.failRead = scenario === "database offline";
+  state.failSecureRead = scenario === "locked fallback";
   if (scenario === "invalid database") state.database = { payload: "[]", updatedAt: 2 };
   state.fallback =
     scenario === "invalid fallback"
       ? "{}"
-      : JSON.stringify(record(scenario !== "tied revocation", 1));
+      : scenario === "missing fallback"
+        ? null
+        : JSON.stringify(record(scenario !== "tied revocation", 1));
   return Effect.gen(function* () {
     const store = yield* Preferences.MobilePreferencesStore;
-    expect(yield* store.load).toMatchObject({ language: "zh", connectionTracesEnabled: false });
-    if (!state.failRead) expect((yield* store.load).connectionTracesEnabled).toBe(false);
+    expect(yield* store.load).toEqual({ language: "zh" });
+    state.failWrite = true;
+    yield* store.savePatch({ language: "en" });
+    state.failSecureRead = false;
+    state.failRead = false;
+    state.failWrite = false;
+    expect(yield* store.load).toEqual({ language: "en" });
+    expect(JSON.parse(state.database.payload)).toEqual({ language: "en" });
   }).pipe(Effect.provide(layer));
 });
