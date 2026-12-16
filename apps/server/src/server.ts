@@ -660,7 +660,8 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   ),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(layerTaskFolders),
-  Layer.provide(layerScheduledTaskWebhookOrigin),
+  // The reference defaults to direct webhook paths without reading stored tunnel settings.
+  Layer.provide(T3_CONNECT_INCLUDED ? layerScheduledTaskWebhookOrigin : Layer.empty),
   Layer.provide(ProviderUsageAnalytics.layer),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),

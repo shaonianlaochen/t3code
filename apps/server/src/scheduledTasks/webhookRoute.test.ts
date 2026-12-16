@@ -1,3 +1,4 @@
+import { afterEach, vi } from "vite-plus/test";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no generateKeyPairSync.
@@ -33,6 +34,16 @@ import { WEBHOOK_MAX_BODY_BYTES } from "./webhookRoute.ts";
 import * as WebhookRoute from "./webhookRoute.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Workflows from "../workflows/Workflows.ts";
+
+const build = vi.hoisted(() => ({ connect: true }));
+vi.mock("@t3tools/shared/connectBuild", () => ({
+  get T3_CONNECT_INCLUDED() {
+    return build.connect;
+  },
+}));
+afterEach(() => {
+  build.connect = true;
+});
 
 class WebhookTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.webhooks) {}
 
@@ -209,27 +220,34 @@ describe("webhook route", () => {
     }),
   );
 
-  it.live("trusts no relay headers on an environment not linked to T3 Connect", () =>
-    Effect.gen(function* () {
-      const received: Array<WebhookTriggerRequest> = [];
-      const { handler, dispose } = handlerFor((request) => {
-        received.push(request);
-        return Effect.succeed({ _tag: "not_found" });
-      }, new Map());
-      const receivedAt = "2026-10-04T10:00:00.000Z";
-      const proof = yield* relayProof({ deliveryId: "relay-1", receivedAt, hookId: "id" });
-      yield* Effect.promise(() =>
-        handler(
-          post("/api/hooks/id/tok", "{}", {
-            "x-t3-relay-delivery-id": "relay-1",
-            "x-t3-relay-received-at": receivedAt,
-            "x-t3-relay-delivery": proof,
-          }),
-        ),
-      );
-      yield* Effect.promise(() => dispose());
-      expect(received[0]?.relayDeliveryId).toBeUndefined();
-    }),
+  it.live.each([true, false])(
+    "accepts only direct webhooks when unlinked or without Connect (included: %s)",
+    (included) =>
+      Effect.gen(function* () {
+        build.connect = included;
+        const received: Array<WebhookTriggerRequest> = [];
+        const { handler, dispose } = handlerFor(
+          (request) => {
+            received.push(request);
+            return Effect.succeed({ _tag: "not_found" });
+          },
+          included ? new Map() : linkedSecrets,
+        );
+        const receivedAt = "2026-10-04T10:00:00.000Z";
+        const proof = yield* relayProof({ deliveryId: "relay-1", receivedAt, hookId: "id" });
+        yield* Effect.promise(() =>
+          handler(
+            post("/api/hooks/id/tok", "{}", {
+              "x-t3-relay-delivery-id": "relay-1",
+              "x-t3-relay-received-at": receivedAt,
+              "x-t3-relay-delivery": proof,
+            }),
+          ),
+        );
+        yield* Effect.promise(() => dispose());
+        expect(received).toHaveLength(1);
+        expect(received[0]?.relayDeliveryId).toBeUndefined();
+      }),
   );
 
   it("keeps a browser's session cookie out of the request a task reads", async () => {
