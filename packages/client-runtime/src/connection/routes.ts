@@ -281,6 +281,7 @@ export function mergeLearnedRoutes(input: {
   readonly allowInsecure: boolean;
 }): ReadonlyArray<ConnectionRoute> | null {
   const { entry } = input;
+  if (!routeAvailableInBuild(input.activeRoute)) return null;
   const active = input.activeRoute.target;
   const saved = connectionRoutes(entry);
   if (active._tag !== "RelayConnectionTarget" && active._tag !== "BearerConnectionTarget") {
@@ -317,11 +318,15 @@ export function mergeLearnedRoutes(input: {
   const known = new Set(
     saved.flatMap((route) => {
       const url = routeHttpBaseUrl(route);
-      return url === null || isLearned(route) ? [] : [normalized(url)];
+      return url === null || (isLearned(route) && routeAvailableInBuild(route))
+        ? []
+        : [normalized(url)];
     }),
   );
   const kept = saved.flatMap((route): ReadonlyArray<ConnectionRoute> => {
     const url = routeHttpBaseUrl(route);
+    // A direct refresh is not authoritative for routes kept for another build.
+    if (!routeAvailableInBuild(route)) return [route];
     if (!isLearned(route)) {
       return [
         url === null || !reported.has(normalized(url))
@@ -428,12 +433,15 @@ export function routeAvailableInBuild(route: ConnectionRoute): boolean {
   return profile?._tag !== "BearerConnectionProfile" || profile.authorization !== "t3-connect";
 }
 
+export function availableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
+  const routes = connectionRoutes(entry);
+  return T3_CONNECT_INCLUDED ? routes : routes.filter(routeAvailableInBuild);
+}
+
 /** Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. */
 export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
-  const routes = connectionRoutes(entry);
-  return routes.filter(
-    (route) => routeAvailableInBuild(route) && !sendsTokenInClear(routes, route),
-  );
+  const routes = availableRoutes(entry);
+  return routes.filter((route) => !sendsTokenInClear(routes, route));
 }
 
 export interface ReportedEndpoint {
