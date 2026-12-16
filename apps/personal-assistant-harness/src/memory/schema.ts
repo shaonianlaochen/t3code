@@ -18,6 +18,7 @@ export const memoryTables = [
    FOREIGN KEY(scope,claim) REFERENCES claims(scope,id) ON DELETE CASCADE
    )`,
   "CREATE INDEX IF NOT EXISTS source_request ON evidence(scope,conversation,request)",
+  "CREATE TABLE IF NOT EXISTS memory_dependencies(scope TEXT NOT NULL,claim TEXT NOT NULL,tag TEXT NOT NULL,PRIMARY KEY(claim,tag),FOREIGN KEY(scope,claim) REFERENCES claims(scope,id) ON DELETE CASCADE) STRICT",
   `CREATE TABLE IF NOT EXISTS revisions(
    id TEXT PRIMARY KEY,scope TEXT NOT NULL,claim TEXT NOT NULL,
    action TEXT NOT NULL CHECK(action IN ('proposed','approved','rolled_back')),
@@ -25,6 +26,7 @@ export const memoryTables = [
    FOREIGN KEY(scope,claim) REFERENCES claims(scope,id) ON DELETE CASCADE
    ) STRICT`,
   "CREATE TABLE IF NOT EXISTS dream_jobs(seq INTEGER PRIMARY KEY REFERENCES turns(seq),scope TEXT NOT NULL) STRICT",
+  "CREATE TABLE IF NOT EXISTS analysis_jobs(seq INTEGER PRIMARY KEY REFERENCES dream_jobs(seq) ON DELETE CASCADE) STRICT",
   "CREATE TABLE IF NOT EXISTS memory_heads(scope TEXT PRIMARY KEY,epoch INTEGER NOT NULL DEFAULT 0) STRICT",
   "CREATE TABLE IF NOT EXISTS memory_vault(id TEXT PRIMARY KEY, applied INTEGER NOT NULL, head TEXT) STRICT",
   "CREATE TABLE IF NOT EXISTS turn_links(seq INTEGER NOT NULL REFERENCES turns(seq), tag TEXT NOT NULL, PRIMARY KEY(seq,tag)) STRICT",

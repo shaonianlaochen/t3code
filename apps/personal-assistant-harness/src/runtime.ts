@@ -1,3 +1,4 @@
+import { makeLimits } from "./limits.ts";
 import { makeMemory } from "./memory/store.ts";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -15,8 +16,14 @@ export const runtime = Effect.fn("Harness.runtime")(function* (
 ) {
   if (!/^[!-~]{32,}$/.test(Redacted.value(token)))
     return yield* Effect.fail("invalid HARNESS_LOCAL_TOKEN");
-  const respond = yield* makeResponder(settings.chat, key);
   const sql = yield* openDatabase(directory);
-  const memory = yield* makeMemory(sql, directory);
-  return routes(yield* makeChat(sql, settings, respond, memory), token, memory);
+  const limits = makeLimits(sql, settings);
+  const { respond, analyze } = yield* makeResponder(settings.chat, limits, key);
+  const memory = yield* makeMemory(
+    sql,
+    directory,
+    settings.memory?.analyze_with_model ? analyze : undefined,
+    settings,
+  );
+  return routes(yield* makeChat(sql, settings, respond, memory), token, memory, limits);
 });

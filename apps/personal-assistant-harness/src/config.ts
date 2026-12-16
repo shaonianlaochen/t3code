@@ -10,8 +10,24 @@ export const Persona = Schema.Struct({
 });
 export type Persona = typeof Persona.Type;
 
+const ceiling = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000_000 }));
 const Settings = Schema.Struct({
-  memory: Schema.optionalKey(Schema.Struct({ share_with_model: Schema.Boolean })),
+  limits: Schema.optionalKey(
+    Schema.Struct({
+      requests: ceiling,
+      tokens: ceiling,
+      budget_microusd: ceiling,
+      max_input_tokens: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 128000 })),
+      input_usd_per_million: Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 1000 })),
+      output_usd_per_million: Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 1000 })),
+    }),
+  ),
+  memory: Schema.optionalKey(
+    Schema.Struct({
+      share_with_model: Schema.Boolean,
+      analyze_with_model: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
   chat: Schema.Struct({
     provider: Schema.Literals(["openai", "mock"]),
     model: text,
@@ -25,7 +41,10 @@ const Settings = Schema.Struct({
   }),
   personas: Schema.NonEmptyArray(Persona),
 }).check(
-  Schema.makeFilter(({ chat, personas }) => {
+  Schema.makeFilter(({ chat, personas, limits, memory }) => {
+    if (chat.provider === "openai" && !limits) return "missing limits";
+    if (memory?.analyze_with_model && (chat.provider !== "openai" || !memory.share_with_model))
+      return "analysis requires sharing";
     if (new Set(personas.map((p) => p.id)).size !== personas.length) return "duplicate persona";
     return chat.provider === "mock"
       ? chat.model === "echo" && chat.effort === undefined

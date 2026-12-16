@@ -1,3 +1,4 @@
+import { makeCore } from "./core.ts";
 import type { Memory } from "./memory/store.ts";
 import { sharedContext } from "./memory/schema.ts";
 import * as Effect from "effect/Effect";
@@ -15,6 +16,7 @@ const writeUsage = Schema.encodeEffect(Schema.fromJsonString(Usage));
 
 interface Session {
   persona: string;
+  core_id: string;
   provider: string;
   model: string;
   effort: string | null;
@@ -34,19 +36,21 @@ const conflict = (detail: string) => new Failure({ status: 409, detail });
 export const makeChat = Effect.fn("Chat.make")(function* (
   sql: SqlClient.SqlClient,
   settings: Settings,
-  respond: (persona: Persona, input: readonly Message[]) => Effect.Effect<Result>,
+  respond: (persona: Persona, input: readonly Message[], seq: number) => Effect.Effect<Result>,
   memory: Memory,
 ) {
   const random = yield* SecureRandom.SecureRandom;
   const { chat, personas } = settings;
+  const core = yield* makeCore(sql, personas);
   const share = chat.provider === "mock" || settings.memory?.share_with_model === true;
   const create = Effect.fn("Chat.create")(function* (personaId: string) {
-    const persona = personas.find((p) => p.id === personaId);
-    if (!persona) return yield* new Failure({ status: 404, detail: "persona_not_found" });
+    const configured = personas.find((p) => p.id === personaId);
+    if (!configured) return yield* new Failure({ status: 404, detail: "persona_not_found" });
+    const { persona, id: coreId } = yield* core.current(personaId);
     const id = yield* random.uuidV4();
     const snapshot = yield* writePersona(persona);
-    yield* sql`INSERT INTO conversations(id,persona,provider,model,effort)
-      VALUES(${id},${snapshot},${chat.provider},${chat.model},${chat.effort ?? null})`;
+    yield* sql`INSERT INTO conversations(id,persona,provider,model,effort,core_id)
+      VALUES(${id},${snapshot},${chat.provider},${chat.model},${chat.effort ?? null},${coreId})`;
     return { id };
   });
   const session = Effect.fn("Chat.session")(function* (id: string) {
@@ -59,8 +63,8 @@ export const makeChat = Effect.fn("Chat.make")(function* (
     FROM turns WHERE conversation_id=${id} ${key ? sql`AND request_id=${key}` : sql``}
     ORDER BY seq`;
   const history = Effect.fn("Chat.history")(function* (id: string) {
-    const { persona } = yield* session(id);
-    return { id, persona_id: persona.id, name: persona.name, turns: yield* turns(id) };
+    const { persona, core_id } = yield* session(id);
+    return { id, core_id, persona_id: persona.id, name: persona.name, turns: yield* turns(id) };
   });
   const begin = Effect.fn("Chat.begin")(function* (id: string, key: string, text: string) {
     const row = yield* session(id);
@@ -125,7 +129,9 @@ export const makeChat = Effect.fn("Chat.make")(function* (
       Effect.gen(function* () {
         const context = yield* sql.withTransaction(begin(id, key, text));
         if (context.previous) return context.previous;
-        const exit = yield* Effect.exit(restore(respond(context.persona, context.input)));
+        const exit = yield* Effect.exit(
+          restore(respond(context.persona, context.input, context.seq)),
+        );
         yield* sql.withTransaction(
           Effect.gen(function* () {
             const result: Result = Exit.isSuccess(exit) ? exit.value : { error: "outcome_unknown" };
@@ -135,7 +141,8 @@ export const makeChat = Effect.fn("Chat.make")(function* (
               key,
               valid ? result : { error: "context_changed", usage: result.usage },
             );
-            if (valid && !result.error) yield* memory.enqueue(context.scope, context.seq);
+            if (valid && !result.error && (chat.provider === "mock" || result.usage))
+              yield* memory.enqueue(context.scope, context.seq);
           }),
         );
         yield* memory.notify;
@@ -158,6 +165,16 @@ export const makeChat = Effect.fn("Chat.make")(function* (
     sum(usage ->> '$.output_tokens_details.reasoning_tokens') AS reasoning_tokens
     FROM turns JOIN conversations ON conversation_id=conversations.id
     GROUP BY provider,model,effort,actual_model ORDER BY provider,model,effort,actual_model`;
-  return { create, history, send, usage, personas: personas.map(({ id, name }) => ({ id, name })) };
+  return {
+    core,
+    create,
+    history,
+    send,
+    usage,
+    personas,
+    currentPersonas: Effect.forEach(personas, ({ id }) =>
+      core.current(id).pipe(Effect.map(({ persona }) => ({ id, name: persona.name }))),
+    ),
+  };
 });
 export type Chat = Effect.Success<ReturnType<typeof makeChat>>;

@@ -11,6 +11,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { memoryTables, sharedContext } from "./memory/schema.ts";
 
 const tables = [
+  `CREATE TABLE IF NOT EXISTS core_versions(
+    id TEXT PRIMARY KEY,scope TEXT NOT NULL,snapshot TEXT NOT NULL,action TEXT NOT NULL CHECK(action IN ('import','configure','rollback')),
+    prior TEXT REFERENCES core_versions(id),restored_from TEXT REFERENCES core_versions(id),created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS persona_versions ON core_versions(scope)",
+  `CREATE TABLE IF NOT EXISTS model_attempts(
+    purpose TEXT NOT NULL,seq INTEGER NOT NULL,model TEXT NOT NULL,tokens INTEGER NOT NULL,micros INTEGER NOT NULL,
+    state TEXT NOT NULL,usage TEXT,actual_model TEXT,created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(purpose,seq)
+  ) STRICT`,
   `CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY, persona TEXT NOT NULL, provider TEXT NOT NULL,
     model TEXT NOT NULL, effort TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -53,7 +62,7 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
   );
   const sql = Context.get(context, SqlClient.SqlClient);
   const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
-  if (!version || version.user_version < 0 || version.user_version > 3)
+  if (!version || version.user_version < 0 || version.user_version > 4)
     return yield* Effect.fail("unsupported_database_version");
   const [mode] = yield* sql<{ journal_mode: string }>`PRAGMA journal_mode=WAL`;
   if (mode?.journal_mode !== "wal") return yield* Effect.fail("wal_unavailable");
@@ -73,7 +82,26 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
           WHERE h.epoch>0 GROUP BY l.tag`;
         yield* sql`INSERT INTO turn_links SELECT DISTINCT seq,${sharedContext} FROM turn_links`;
       }
-      yield* sql`PRAGMA user_version=3`;
+      if (version.user_version < 4) {
+        yield* sql`ALTER TABLE conversations ADD COLUMN core_id TEXT REFERENCES core_versions(id)`;
+        yield* sql`ALTER TABLE evidence ADD COLUMN basis TEXT`;
+        yield* sql`ALTER TABLE evidence ADD COLUMN act TEXT`;
+        // Prior extractors did not track retractions. Preserve sources for review, not recall.
+        yield* sql`UPDATE claims SET state='disputed' WHERE origin='user' AND state='active'`;
+        yield* sql`INSERT OR IGNORE INTO memory_dependencies
+          SELECT c.scope,c.id,l.tag FROM claims c JOIN evidence e ON c.id=e.claim
+          JOIN turns t ON t.conversation_id=e.conversation AND t.request_id=e.request
+          JOIN turn_links l USING(seq) WHERE c.origin='feedback' AND l.tag!=${sharedContext}`;
+        yield* sql`INSERT OR IGNORE INTO memory_dependencies SELECT c.scope,c.id,'legacy-erasure'
+          FROM claims c JOIN evidence e ON c.id=e.claim JOIN turns t
+          ON e.conversation=t.conversation_id AND e.request=t.request_id
+          WHERE t.error='forgotten' AND c.origin!='confirmed'`;
+        yield* sql`INSERT OR REPLACE INTO context_fences
+          SELECT l.tag,(SELECT max(seq) FROM turns) FROM turn_links l
+          JOIN turns t USING(seq) JOIN evidence e ON t.conversation_id=e.conversation AND t.request_id=e.request
+          JOIN claims c ON c.id=e.claim WHERE c.state='disputed' AND l.tag!=${sharedContext} GROUP BY l.tag`;
+      }
+      yield* sql`PRAGMA user_version=4`;
       yield* sql`UPDATE turns SET state='interrupted',error='outcome_unknown' WHERE state='pending'`;
     }),
   );

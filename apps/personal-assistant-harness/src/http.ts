@@ -1,3 +1,4 @@
+import type { Limits } from "./limits.ts";
 import type { Memory } from "./memory/store.ts";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
@@ -64,7 +65,12 @@ const body = <S extends Schema.Decoder<unknown>>(schema: S) =>
     Effect.mapError(() => invalid),
   );
 
-export function routes(chat: Chat, token: Redacted.Redacted<string>, memory: Memory) {
+export function routes(
+  chat: Chat,
+  token: Redacted.Redacted<string>,
+  memory: Memory,
+  limits: Limits,
+) {
   const encoder = new TextEncoder();
   const expected = encoder.encode(`Bearer ${Redacted.value(token)}`);
   const secure = Effect.fn("Http.authorized")(
@@ -106,6 +112,26 @@ export function routes(chat: Chat, token: Redacted.Redacted<string>, memory: Mem
       }),
     );
   return Layer.mergeAll(
+    HttpRouter.add(
+      "GET",
+      "/v1/limits",
+      secure(Effect.map(limits.report, (value) => Response.jsonUnsafe(value))),
+    ),
+    HttpRouter.add(
+      "GET",
+      `${root}/core`,
+      scoped((scope) => chat.core.list(scope)),
+    ),
+    HttpRouter.add(
+      "POST",
+      `${root}/core/rollback`,
+      scoped((scope) =>
+        Effect.gen(function* () {
+          const { expected, target } = yield* body(Schema.Struct({ expected: uuid, target: uuid }));
+          return yield* memory.transaction(chat.core.rollback(scope, expected, target));
+        }),
+      ),
+    ),
     HttpRouter.add(
       "POST",
       records,
@@ -193,7 +219,7 @@ export function routes(chat: Chat, token: Redacted.Redacted<string>, memory: Mem
     HttpRouter.add(
       "GET",
       "/v1/personas",
-      secure(Effect.succeed(Response.jsonUnsafe(chat.personas))),
+      secure(Effect.map(chat.currentPersonas, (rows) => Response.jsonUnsafe(rows))),
     ),
     HttpRouter.add(
       "POST",
