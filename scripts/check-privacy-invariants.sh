@@ -43,6 +43,9 @@ if git grep --untracked -lE "$observe" -- apps/mobile pnpm-lock.yaml; then
 else
   [[ $? == 1 ]] || fail "Mobile source scan failed"
 fi
+if ! node -e 'const pkg = require("./apps/mobile/package.json"); process.exit(pkg.expo.autolinking.buildFromSource.includes("expo-updates") ? 0 : 1)'; then
+  fail "Build expo-updates from source to include the OTA privacy patch"
+fi
 for loader in android/src/main/java/expo/modules/updates/loader/FileDownloader.kt ios/EXUpdates/AppLoader/FileDownloader.swift; do
   path="apps/mobile/node_modules/expo-updates/$loader"
   if [[ ! -s "$path" ]] || ! grep -q "Expo-Runtime-Version" "$path" || grep -qi "Expo-Fatal-Error" "$path"; then

@@ -113,6 +113,7 @@ overrides:
   mdast-util-to-hast: 13.2.1
   alchemy: "catalog:"
   expo-audio: 58.0.12
+  expo-updates: 58.0.22
   expo-network: 58.0.5
   "@clerk/expo-native-components": 0.4.8
   "@cursor/sdk": 1.5.2
