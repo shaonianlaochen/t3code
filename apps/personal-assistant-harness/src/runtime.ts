@@ -1,3 +1,4 @@
+import { makeMemory } from "./memory/store.ts";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import { makeChat } from "./chat.ts";
@@ -16,5 +17,6 @@ export const runtime = Effect.fn("Harness.runtime")(function* (
     return yield* Effect.fail("invalid HARNESS_LOCAL_TOKEN");
   const respond = yield* makeResponder(settings.chat, key);
   const sql = yield* openDatabase(directory);
-  return routes(yield* makeChat(sql, settings, respond), token);
+  const memory = yield* makeMemory(sql, directory);
+  return routes(yield* makeChat(sql, settings, respond, memory), token, memory);
 });

@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/personal-assistant-harness",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "bin": {
     "assistant-harness": "./dist/bin.mjs"
@@ -10,6 +10,7 @@
     "build": "vp pack",
     "start": "node dist/bin.mjs",
     "demo": "node dist/demo.mjs",
+    "evaluate": "node src/memory/evaluate.ts",
     "dev": "node src/bin.ts",
     "test": "vp test run --config ../../vite.config.ts --dir src",
     "typecheck": "effect-tsgo tsrs --noEmit"

@@ -1,3 +1,4 @@
+import type { Memory } from "./memory/store.ts";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -25,6 +26,20 @@ const canonicalId = (id: string) =>
 const uuid = Schema.String.check(
   Schema.makeFilter((id) => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(canonicalId(id))),
 );
+const empty = Schema.Record(Schema.String, Schema.Never);
+const phrase = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(512));
+const searchInput = Schema.Struct({ q: phrase });
+const manualInput = Schema.Struct({
+  kind: Schema.Literals(["fact", "preference", "relationship", "experience", "goal"]),
+  slot: Schema.Trim.check(Schema.isPattern(/^[\p{L}\p{N}_-]{1,48}$/u)),
+  value: phrase,
+});
+const correction = Schema.Struct({ value: phrase });
+const restoreInput = Schema.Struct({
+  id: uuid,
+  head: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  confirm: Schema.Literal(true),
+});
 const createInput = Schema.Struct({ persona_id: Schema.String });
 const sendInput = Schema.Struct({
   request_id: uuid,
@@ -49,7 +64,7 @@ const body = <S extends Schema.Decoder<unknown>>(schema: S) =>
     Effect.mapError(() => invalid),
   );
 
-export function routes(chat: Chat, token: Redacted.Redacted<string>) {
+export function routes(chat: Chat, token: Redacted.Redacted<string>, memory: Memory) {
   const encoder = new TextEncoder();
   const expected = encoder.encode(`Bearer ${Redacted.value(token)}`);
   const secure = Effect.fn("Http.authorized")(
@@ -60,6 +75,7 @@ export function routes(chat: Chat, token: Redacted.Redacted<string>) {
       if (!Mac.timingSafeEqual(expected, encoder.encode(headers.authorization ?? ""))) {
         return Response.jsonUnsafe({ detail: "unauthorized" }, { status: 401 });
       }
+      yield* memory.guard;
       return yield* action;
     },
     Effect.catch((error) =>
@@ -70,7 +86,110 @@ export function routes(chat: Chat, token: Redacted.Redacted<string>) {
       ),
     ),
   );
+  const scoped = <A, E, R>(action: (scope: string, id: string) => Effect.Effect<A, E, R>) =>
+    secure(
+      Effect.gen(function* () {
+        const { scope, id } = yield* HttpRouter.params;
+        if (!scope || !chat.personas.some((p) => p.id === scope))
+          return yield* new Failure({ status: 404, detail: "persona_not_found" });
+        return Response.jsonUnsafe(yield* action(scope, id ?? ""));
+      }),
+    );
+  const root = "/v1/personas/:scope";
+  const denials = `${root}/reflection-denials` as const;
+  const records = `${root}/memories`;
+  const change = (action: "approved" | "rolled_back") =>
+    scoped((scope, id) =>
+      Effect.gen(function* () {
+        yield* body(empty);
+        return yield* memory.transaction(memory.revise(scope, id, action));
+      }),
+    );
   return Layer.mergeAll(
+    HttpRouter.add(
+      "POST",
+      records,
+      scoped((scope) =>
+        Effect.gen(function* () {
+          const x = yield* body(manualInput);
+          return yield* memory.transaction(
+            memory.remember(scope, { ...x, slot: "手记：" + x.slot }),
+          );
+        }),
+      ),
+    ),
+    HttpRouter.add(
+      "GET",
+      denials,
+      scoped((scope) => memory.denials(scope)),
+    ),
+    HttpRouter.add(
+      "GET",
+      records,
+      scoped((scope) => memory.list(scope)),
+    ),
+    HttpRouter.add(
+      "GET",
+      `${records}/:id/sources`,
+      scoped((scope, id) => memory.transaction(memory.sources(scope, id))),
+    ),
+    HttpRouter.add(
+      "POST",
+      `${root}/search`,
+      scoped((scope) =>
+        Effect.gen(function* () {
+          const { q } = yield* body(searchInput);
+          return yield* memory.transaction(memory.search(scope, q));
+        }),
+      ),
+    ),
+    HttpRouter.add(
+      "POST",
+      `${root}/dream`,
+      scoped(() => Effect.andThen(body(empty), memory.drain)),
+    ),
+    HttpRouter.add(
+      "PATCH",
+      `${records}/:id`,
+      scoped((scope, id) =>
+        Effect.gen(function* () {
+          const { value } = yield* body(correction);
+          return yield* memory.transaction(memory.correct(scope, id, value));
+        }),
+      ),
+    ),
+    HttpRouter.add(
+      "DELETE",
+      `${records}/:id`,
+      scoped((scope, id) => memory.transaction(memory.forget(scope, id))),
+    ),
+    HttpRouter.add(
+      "GET",
+      `${root}/revisions`,
+      scoped((scope) => memory.revisions(scope)),
+    ),
+    HttpRouter.add("POST", `${root}/revisions/:id/approve`, change("approved")),
+    HttpRouter.add("POST", `${root}/revisions/:id/rollback`, change("rolled_back")),
+    HttpRouter.add(
+      "GET",
+      `${root}/export`,
+      scoped((scope) => memory.transaction(memory.export(scope))),
+    ),
+    HttpRouter.add(
+      "POST",
+      `${root}/backups`,
+      scoped((scope) => Effect.andThen(body(empty), memory.transaction(memory.backup(scope)))),
+    ),
+    HttpRouter.add(
+      "POST",
+      `${root}/restores`,
+      scoped((scope) =>
+        Effect.gen(function* () {
+          const { id, head } = yield* body(restoreInput);
+          return yield* memory.transaction(memory.restore(scope, id, head));
+        }),
+      ),
+    ),
     HttpRouter.add(
       "GET",
       "/v1/personas",

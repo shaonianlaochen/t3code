@@ -1,3 +1,4 @@
+import type { Memory } from "./memory/store.ts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -33,6 +34,7 @@ export const makeChat = Effect.fn("Chat.make")(function* (
   sql: SqlClient.SqlClient,
   settings: Settings,
   respond: (persona: Persona, input: readonly Message[]) => Effect.Effect<Result>,
+  memory: Memory,
 ) {
   const random = yield* SecureRandom.SecureRandom;
   const { chat, personas } = settings;
@@ -73,10 +75,12 @@ export const makeChat = Effect.fn("Chat.make")(function* (
       return yield* conflict("target_changed");
     const pending = yield* sql`SELECT 1 FROM turns WHERE conversation_id=${id} AND state='pending'`;
     if (pending.length) return yield* conflict("conversation_busy");
-    const recent = yield* sql<{ user_text: string; assistant_text: string }>`
-      SELECT user_text,assistant_text FROM turns WHERE conversation_id=${id}
-      AND state='completed' ORDER BY seq DESC LIMIT ${chat.history_turns ?? 12}`;
-    yield* sql`INSERT INTO turns(conversation_id,request_id,user_text,state) VALUES(${id},${key},${text},'pending')`;
+    const recent = yield* sql<{ seq: number; user_text: string; assistant_text: string }>`
+      SELECT seq,user_text,assistant_text FROM turns WHERE conversation_id=${id}
+      AND state='completed' AND assistant_text IS NOT NULL ORDER BY seq DESC LIMIT ${chat.history_turns ?? 12}`;
+    const [inserted] = yield* sql<{
+      seq: number;
+    }>`INSERT INTO turns(conversation_id,request_id,user_text,state) VALUES(${id},${key},${text},'pending') RETURNING seq`;
     const input: Message[] = [];
     for (const turn of recent.toReversed()) {
       input.push(
@@ -85,7 +89,23 @@ export const makeChat = Effect.fn("Chat.make")(function* (
       );
     }
     input.push({ role: "user", content: text });
-    return { persona: row.persona, input };
+    const scope = row.persona.id;
+    const seq = inserted!.seq;
+    const extra = yield* memory.context(
+      scope,
+      text,
+      seq,
+      recent.map((t) => t.seq),
+      chat.provider === "mock" || settings.memory?.share_with_model === true,
+    );
+    if (extra) input.unshift({ role: "user", content: extra });
+    return {
+      persona: row.persona,
+      input,
+      scope,
+      seq,
+      epoch: yield* memory.epoch(scope),
+    };
   });
   const finish = Effect.fn("Chat.finish")(function* (id: string, key: string, result: Result) {
     const usage = result.usage ? yield* writeUsage(result.usage) : null;
@@ -100,7 +120,19 @@ export const makeChat = Effect.fn("Chat.make")(function* (
         const context = yield* sql.withTransaction(begin(id, key, text));
         if (context.previous) return context.previous;
         const exit = yield* Effect.exit(restore(respond(context.persona, context.input)));
-        yield* finish(id, key, Exit.isSuccess(exit) ? exit.value : { error: "outcome_unknown" });
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const result: Result = Exit.isSuccess(exit) ? exit.value : { error: "outcome_unknown" };
+            const valid = (yield* memory.epoch(context.scope)) === context.epoch;
+            yield* finish(
+              id,
+              key,
+              valid ? result : { error: "context_changed", usage: result.usage },
+            );
+            if (valid && !result.error) yield* memory.enqueue(context.scope, context.seq);
+          }),
+        );
+        yield* memory.notify;
         const [turn] = yield* turns(id, key);
         if (!turn) return yield* Effect.die("lost turn");
         return turn;

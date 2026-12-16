@@ -11,6 +11,7 @@ export const Persona = Schema.Struct({
 export type Persona = typeof Persona.Type;
 
 const Settings = Schema.Struct({
+  memory: Schema.optionalKey(Schema.Struct({ share_with_model: Schema.Boolean })),
   chat: Schema.Struct({
     provider: Schema.Literals(["openai", "mock"]),
     model: text,

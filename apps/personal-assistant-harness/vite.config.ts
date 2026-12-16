@@ -16,7 +16,13 @@ export default defineConfig({
       "process.env.WS_NO_UTF_8_VALIDATE": "true",
     },
     banner: { js: "#!/usr/bin/env node\n" },
-    copy: ["README.md", "../../LICENSE", { from: "examples/mock.toml", to: "dist/examples" }],
+    copy: [
+      "README.md",
+      { from: "data-licenses/*.txt", to: "dist/data-licenses" },
+      { from: "src/memory/cow.txt", to: "dist/memory" },
+      "../../LICENSE",
+      { from: "examples/mock.toml", to: "dist/examples" },
+    ],
     plugins: [
       thirdPartyLicensesPlugin({
         bundleName: "personal-assistant-harness",

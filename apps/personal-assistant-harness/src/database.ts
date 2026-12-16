@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import { memoryTables } from "./memory/schema.ts";
 
 const tables = [
   `CREATE TABLE IF NOT EXISTS conversations (
@@ -52,7 +53,7 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
   );
   const sql = Context.get(context, SqlClient.SqlClient);
   const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
-  if (version?.user_version !== 0 && version?.user_version !== 1)
+  if (version?.user_version !== 0 && version?.user_version !== 1 && version?.user_version !== 2)
     return yield* Effect.fail("unsupported_database_version");
   const [mode] = yield* sql<{ journal_mode: string }>`PRAGMA journal_mode=WAL`;
   if (mode?.journal_mode !== "wal") return yield* Effect.fail("wal_unavailable");
@@ -61,8 +62,8 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
   yield* sql`CREATE VIRTUAL TABLE temp.fts_probe USING fts5(body, tokenize='trigram')`;
   yield* sql.withTransaction(
     Effect.gen(function* () {
-      for (const statement of tables) yield* sql.unsafe(statement);
-      yield* sql`PRAGMA user_version=1`;
+      for (const statement of [...tables, ...memoryTables]) yield* sql.unsafe(statement);
+      yield* sql`PRAGMA user_version=2`;
       yield* sql`UPDATE turns SET state='interrupted',error='outcome_unknown' WHERE state='pending'`;
     }),
   );

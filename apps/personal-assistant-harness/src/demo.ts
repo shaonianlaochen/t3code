@@ -73,11 +73,18 @@ const usage = Schema.decodeUnknownEffect(
   ]),
 );
 
+const decodeHit = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ id: Schema.String, value: Schema.Literal("骑自行车") })]),
+);
+const decodeSources = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ quote: Schema.String, request: Schema.String })]),
+);
+
 export const demo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const dir = yield* fs.makeTempDirectoryScoped();
-  const first = { request_id: SecureRandom.uuidV4Unsafe(), text: "今天讨论读书计划。" };
-  const { url, turn } = yield* Effect.scoped(
+  const first = { request_id: SecureRandom.uuidV4Unsafe(), text: "我喜欢骑自行车。" };
+  const { url, turn, prefix } = yield* Effect.scoped(
     Effect.gen(function* () {
       const call = yield* server(dir);
       const [persona] = yield* decodePersonas(yield* call("personas"));
@@ -87,7 +94,7 @@ export const demo = Effect.gen(function* () {
       const url = "conversations/" + session.id;
       const turn = yield* call(url + "/messages", first);
       yield* Console.log((yield* reply(turn)).assistant_text);
-      return { url, turn };
+      return { url, turn, prefix: "personas/" + persona.id + "/" };
     }),
   );
   const call = yield* server(dir);
@@ -96,9 +103,15 @@ export const demo = Effect.gen(function* () {
   if (!Equal.equals(history.turns, [turn]) || !Equal.equals(replay, turn))
     return yield* Effect.fail("history or replay mismatch");
   yield* Console.log("重启后恢复首轮，同一请求重放未增加轮次。");
+  yield* call(prefix + "dream", {});
+  const [hit] = yield* decodeHit(yield* call(prefix + "search", { q: "单车" }));
+  const [source] = yield* decodeSources(yield* call(prefix + "memories/" + hit.id + "/sources"));
+  if (source.request !== first.request_id || source.quote !== first.text)
+    return yield* Effect.fail("source mismatch");
+  yield* Console.log("检索「单车」命中「" + hit.value + "」，原话与请求号一致。");
   const second = yield* call(url + "/messages", {
     request_id: SecureRandom.uuidV4Unsafe(),
-    text: "先读第一章。",
+    text: "我计划周末骑车。",
   });
   yield* Console.log((yield* reply(second)).assistant_text);
   const report = yield* call("usage");
