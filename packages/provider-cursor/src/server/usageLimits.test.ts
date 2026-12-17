@@ -1,3 +1,5 @@
+import * as TestClock from "effect/testing/TestClock";
+import * as Fiber from "effect/Fiber";
 import { withUsageRefresh } from "@t3tools/provider-core/server/usageLimits";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -263,3 +265,43 @@ describe("Cursor usage limits", () => {
     }),
   );
 });
+
+it.effect("does not retry a timed-out dashboard for a late token exchange in the same round", () =>
+  Effect.gen(function* () {
+    let calls = 0;
+    const client = HttpClient.make((request) => {
+      if (request.url.endsWith("/auth/exchange_user_api_key"))
+        return Effect.sleep("2 seconds").pipe(
+          Effect.as(HttpClientResponse.fromWeb(request, Response.json({ accessToken: "same" }))),
+        );
+      calls++;
+      return calls === 1
+        ? Effect.never
+        : Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({ planUsage: { totalPercentUsed: 9 } }),
+            ),
+          );
+    });
+    const direct = readCursorUsageLimits({ apiEndpoint: "" }, { CURSOR_AUTH_TOKEN: "same" });
+    const viaKey = readCursorUsageLimits({ apiEndpoint: "" }, { CURSOR_API_KEY: "key" });
+    yield* withUsageRefresh(
+      Effect.gen(function* () {
+        const first = yield* direct.pipe(Effect.forkChild);
+        yield* TestClock.adjust("9 seconds");
+        const late = yield* viaKey.pipe(Effect.forkChild);
+        yield* TestClock.adjust("2 seconds");
+        expect((yield* Fiber.join(first)).unavailable?.reason).toBe("probeFailed");
+        const next = yield* Fiber.join(late);
+        expect(calls).toBe(1);
+        expect(next.unavailable?.reason).toBe("probeFailed");
+      }),
+    ).pipe(Effect.provideService(HttpClient.HttpClient, client));
+    expect(
+      (yield* withUsageRefresh(direct).pipe(Effect.provideService(HttpClient.HttpClient, client)))
+        .windows[0]?.usedPercent,
+    ).toBe(9);
+    expect(calls).toBe(2);
+  }),
+);

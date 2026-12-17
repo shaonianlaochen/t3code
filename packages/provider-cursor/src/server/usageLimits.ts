@@ -1,6 +1,7 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 import type { CursorSettings } from "../settings.ts";
 import { CURSOR_USAGE_WINDOWS } from "@t3tools/shared/usageLimits";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -63,6 +64,17 @@ export function cursorUsageResponseToLimits(
     : makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
 }
 
+// Effect.cached drops interrupted operations. A late join after the caller's deadline
+// must see a terminal timeout instead of sending another request with the same token.
+function singleAttempt<A, E, R>(request: Effect.Effect<A, E, R>) {
+  let started = false;
+  return Effect.suspend((): Effect.Effect<A, E | Cause.TimeoutError, R> => {
+    if (started) return Effect.fail(new Cause.TimeoutError());
+    started = true;
+    return request;
+  });
+}
+
 const shareExchange = makeUsageProbe<
   string,
   Effect.Error<ReturnType<typeof exchangeCursorApiKey>>,
@@ -92,7 +104,7 @@ const readDashboard = Effect.fnUntraced(function* (
 type DashboardRead = ReturnType<typeof readDashboard>;
 const shareDashboard = makeUsageProbe<
   Effect.Success<DashboardRead>,
-  Effect.Error<DashboardRead>,
+  Effect.Error<DashboardRead> | Cause.TimeoutError,
   HttpClient.HttpClient
 >();
 export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function* (
@@ -118,12 +130,12 @@ export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function
           message: "Cursor usage for an API key requires the default Cursor endpoint.",
         });
       }
-      token = yield* shareExchange(apiKey, exchangeCursorApiKey(apiKey));
+      token = yield* shareExchange(apiKey, singleAttempt(exchangeCursorApiKey(apiKey)));
     }
     if (!token) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     return yield* shareDashboard(
       [URL.parse(usageUrl)?.href ?? usageUrl, token],
-      readDashboard(usageUrl, token, checkedAt),
+      singleAttempt(readDashboard(usageUrl, token, checkedAt)),
     );
   }).pipe(
     Effect.timeout("10 seconds"),

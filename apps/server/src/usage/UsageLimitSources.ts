@@ -20,6 +20,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -294,7 +295,10 @@ export const make = Effect.gen(function* () {
                 ? yield* post(url.origin, key, triggerHttpRefresh(url, key))
                 : undefined;
             const endpoint =
-              config.kind === "cliproxy" ? managementUrl(url, "auth-files") : url.href;
+              config.kind === "cliproxy"
+                ? managementUrl(url, "auth-files")
+                : (Option.getOrUndefined(HttpClientRequest.toUrl(HttpClientRequest.get(url)))
+                    ?.href ?? url.href);
             const snapshot = yield* read(config.kind + " " + endpoint, key, load);
             return {
               ...snapshot,

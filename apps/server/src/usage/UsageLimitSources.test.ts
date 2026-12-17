@@ -669,7 +669,10 @@ it.effect(
   () => {
     const posts: string[] = [];
     const reads: string[] = [];
-    const source = (managementKey: string, url = "https://quota.test/quota") => ({
+    const source = (
+      managementKey: string,
+      url = "https://quota.test/quota?team=a%20b&region=c",
+    ) => ({
       enabled: true,
       kind: "http" as const,
       url,
@@ -695,10 +698,10 @@ it.effect(
       reads.length = 0;
       yield* sources.forceRefreshHttp;
       expect(posts.sort()).toEqual(["a", "b"]);
-      expect(reads.sort()).toEqual(["a", "b"]);
+      expect(reads.sort()).toEqual(["a", "a", "b"]);
       const current = yield* sources.current;
-      expect(current.map((s) => s.id)).toEqual(["first", "alias", "separate"]);
-      expect(current.map((s) => Boolean(s.error))).toEqual([false, false, true]);
+      expect(current.map((s) => s.id)).toEqual(["first", "alias", "separate", "ordered"]);
+      expect(current.map((s) => Boolean(s.error))).toEqual([false, false, true, false]);
     }).pipe(
       Effect.provide([
         Layer.succeed(SecretResolver.SecretResolver, {
@@ -709,8 +712,15 @@ it.effect(
         ServerSettings.layerTest({
           usageLimitSources: {
             [UsageLimitSourceId.make("first")]: source("fixture-a"),
-            [UsageLimitSourceId.make("alias")]: source("fixture-a", "https://QUOTA.test:443/quota"),
+            [UsageLimitSourceId.make("alias")]: source(
+              "fixture-a",
+              "https://QUOTA.test:443/quota?team=a+b&region=c",
+            ),
             [UsageLimitSourceId.make("separate")]: source("fixture-b"),
+            [UsageLimitSourceId.make("ordered")]: source(
+              "fixture-a",
+              "https://quota.test/quota?region=c&team=a+b",
+            ),
           },
         }),
         Layer.mock(BackgroundPolicy.BackgroundPolicy)({
