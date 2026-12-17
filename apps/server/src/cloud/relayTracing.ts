@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import type { ManagedPolicySummary } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -22,6 +23,7 @@ export const allowedFor = (
   env: Readonly<Record<string, string | undefined>>,
   policy: ManagedPolicySummary | undefined,
 ) =>
+  T3_CONNECT_INCLUDED &&
   policy?.limits?.telemetry !== false &&
   env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING !== "1" &&
   isRelayTracingEnabled(env);

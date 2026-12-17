@@ -14,7 +14,16 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import { vi } from "vite-plus/test";
+import { afterEach, vi } from "vite-plus/test";
+const build = vi.hoisted(() => ({ connect: true }));
+vi.mock("@t3tools/shared/connectBuild", () => ({
+  get T3_CONNECT_INCLUDED() {
+    return build.connect;
+  },
+}));
+afterEach(() => {
+  build.connect = true;
+});
 
 vi.mock("electron", () => ({}));
 vi.mock("@clerk/electron", () => ({ createClerkBridge: vi.fn() }));
@@ -28,7 +37,7 @@ vi.mock("./DesktopStartupRecovery.ts", () => ({ listen: Effect.void }));
 import * as DesktopApp from "./DesktopApp.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
-import * as DesktopClerk from "./DesktopClerk.ts";
+import * as DesktopLaunch from "./DesktopLaunch.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLegacyLocalStorage from "./DesktopLegacyLocalStorage.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
@@ -102,6 +111,8 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         Effect.provideService(ElectronApp.ElectronApp, {
           setPath: () => Effect.void,
           whenReady: stub.record("ready"),
+          setAsDefaultProtocolClient: (scheme: string) =>
+            stub.record("protocol:" + scheme).pipe(Effect.as(true)),
         } as unknown as ElectronApp.ElectronApp["Service"]),
         Effect.provideService(ElectronDialog.ElectronDialog, {
           showErrorBox: () => Effect.die("unexpected fatal startup error"),
@@ -137,9 +148,9 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           register: Effect.void,
           relaunch: () => Effect.void,
         }),
-        Effect.provideService(DesktopClerk.DesktopClerk, {
+        Effect.provideService(DesktopLaunch.DesktopLaunch, {
           configure: Effect.void,
-        } as DesktopClerk.DesktopClerk["Service"]),
+        } as DesktopLaunch.DesktopLaunch["Service"]),
         Effect.provideService(ElectronSafeStorage.ElectronSafeStorage, {
           selectedStorageBackend: Effect.succeedNone,
         } as unknown as ElectronSafeStorage.ElectronSafeStorage["Service"]),
@@ -386,4 +397,39 @@ it.effect(
         "startup left the t3 <dir> control socket closed",
       );
     }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
+);
+
+it.effect.each([true, false])(
+  "Windows without Clerk only registers installed builds (packaged: %s)",
+  (isPackaged) =>
+    Effect.gen(function* () {
+      build.connect = false;
+      const windowStarted = yield* Deferred.make<void>();
+      const activationStarted = yield* Deferred.make<void>();
+      const events: string[] = [];
+      const app = yield* runStubbedDesktop({
+        localEnvironmentEnabled: true,
+        activationStarted,
+        environment: {
+          platform: "win32",
+          isPackaged,
+          isDevelopment: !isPackaged,
+          devServerUrl: Option.some(new URL("http://localhost:5983")),
+        },
+        fileSystem: FileSystem.layerNoop({}),
+        record: (event) =>
+          Effect.sync(() => {
+            events.push(event);
+          }),
+        windowStarted,
+        registerLinuxUrlHandler: Effect.void,
+      });
+      yield* Effect.raceFirst(Deferred.await(activationStarted), Fiber.join(app));
+      yield* (yield* DesktopShutdown.DesktopShutdown).request;
+      yield* Fiber.join(app);
+      assert.deepEqual(
+        events.filter((event) => event.startsWith("protocol:")),
+        isPackaged ? ["protocol:t3code"] : [],
+      );
+    }).pipe(Effect.provide(DesktopShutdown.layer)),
 );

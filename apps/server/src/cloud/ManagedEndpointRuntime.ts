@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
 import { RotatingFileSink, RotatingFileSinkError } from "@t3tools/shared/logging";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -270,12 +271,15 @@ export const make = Effect.gen(function* () {
   const transportChosenByUser = Option.isSome(
     yield* Config.String("TUNNEL_TRANSPORT_PROTOCOL").pipe(Config.option),
   );
-  const previousFallback = transportChosenByUser
-    ? Option.none()
-    : yield* secrets.get(HTTP2_FALLBACK_STATE).pipe(
-        Effect.map(Option.flatMap((bytes) => decodeHttp2Fallback(new TextDecoder().decode(bytes)))),
-        Effect.orElseSucceed(() => Option.none()),
-      );
+  const previousFallback =
+    !T3_CONNECT_INCLUDED || transportChosenByUser
+      ? Option.none()
+      : yield* secrets.get(HTTP2_FALLBACK_STATE).pipe(
+          Effect.map(
+            Option.flatMap((bytes) => decodeHttp2Fallback(new TextDecoder().decode(bytes))),
+          ),
+          Effect.orElseSucceed(() => Option.none()),
+        );
   const now = yield* Clock.currentTimeMillis;
   const http2Ref = yield* Ref.make(
     Option.isSome(previousFallback) &&

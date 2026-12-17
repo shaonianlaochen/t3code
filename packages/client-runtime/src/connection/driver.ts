@@ -17,11 +17,12 @@ import type {
   PreparedConnection,
 } from "./model.ts";
 import { ConnectionTransientError } from "./model.ts";
-import { isHostCredentialRefusal } from "./errors.ts";
+import { connectUnavailableError, isHostCredentialRefusal } from "./errors.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import {
   connectionRouteId,
   connectionRoutes,
+  routeAvailableInBuild,
   routeEntry,
   routeHttpBaseUrl,
   routeKeepsItsHost,
@@ -88,6 +89,12 @@ export const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")
   ) => Effect.Effect<RouteConnection, ConnectionAttemptError, R | Scope.Scope>,
 ) {
   const routes = usableRoutes(entry);
+  if (
+    routes.length === 0 &&
+    connectionRoutes(entry).some((route) => !routeAvailableInBuild(route))
+  ) {
+    return yield* connectUnavailableError();
+  }
   const checks =
     routes.length === 1
       ? []
@@ -285,12 +292,14 @@ export const make = Effect.gen(function* () {
   });
 
   const preflight = (entry: ConnectionCatalogEntry, route: ConnectionRoute) =>
-    preflightRoute(
-      sendsTokenInClear(connectionRoutes(entry), route)
-        ? Effect.succeed("silent" as const)
-        : checkRoute(entry, route),
-      resolver.prepare(routeEntry(entry, route)),
-    ).pipe(Effect.withSpan("ConnectionDriver.preflight"));
+    !routeAvailableInBuild(route)
+      ? Effect.succeed<RoutePreflight>("unchecked")
+      : preflightRoute(
+          sendsTokenInClear(connectionRoutes(entry), route)
+            ? Effect.succeed("silent" as const)
+            : checkRoute(entry, route),
+          resolver.prepare(routeEntry(entry, route)),
+        ).pipe(Effect.withSpan("ConnectionDriver.preflight"));
 
   return ConnectionDriver.of({ connect, preflight, checkHost });
 });

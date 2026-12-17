@@ -1,3 +1,4 @@
+import { afterEach, vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -108,6 +109,16 @@ const form = (body: Record<string, string>) => ({
 });
 
 type Handler = (request: Request) => Effect.Effect<Response>;
+
+const build = vi.hoisted(() => ({ connect: true }));
+vi.mock("@t3tools/shared/connectBuild", () => ({
+  get T3_CONNECT_INCLUDED() {
+    return build.connect;
+  },
+}));
+afterEach(() => {
+  build.connect = true;
+});
 
 const withRoutes = <A, E>(
   use: (handler: Handler, auth: EnvironmentAuth.EnvironmentAuth["Service"]) => Effect.Effect<A, E>,
@@ -811,6 +822,7 @@ it.effect(
                 authorizeParams(registered.client_id, "http://localhost:51234/callback"),
               );
               const response = yield* handler(at(`/oauth/mcp/authorize?${query}`));
+              expect(response.headers.get("cache-control")).toBe("no-store");
               return { location: response.headers.get("location")!, query: query.toString() };
             }),
           { ...notLinked, linked: true, cloudUserId: "user_1", tunnelHostname },
@@ -827,6 +839,10 @@ it.effect(
       expect(elsewhere.location).toBe(`/connect-agent?${elsewhere.query}`);
       const peerLink = yield* handoff("box.example.ts.net", true);
       expect(peerLink.location).toBe(`/connect-agent?${peerLink.query}`);
+
+      build.connect = false;
+      const direct = yield* handoff("box.example.ts.net");
+      expect(direct.location).toBe(`/connect-agent?${direct.query}`);
     }),
 );
 

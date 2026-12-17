@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import { msg } from "gt-i18n";
 import { MarkedText, translatableMessage } from "../errors/translatable.ts";
 import {
@@ -30,10 +31,11 @@ import {
   resolveServerUpdateProgressResult,
 } from "../state/server.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
+import { connectUnavailableError } from "./errors.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import {
-  connectionRoutes,
+  availableRoutes,
   hasRelayRoute,
   routeEntry,
   routeHttpBaseUrl,
@@ -64,6 +66,8 @@ const reachOutdatedHost = Effect.fn("clientRuntime.connection.reachOutdatedHost"
   if (entry === undefined) {
     return yield* new EnvironmentRegistry.EnvironmentNotRegisteredError({ environmentId });
   }
+  if (!T3_CONNECT_INCLUDED && availableRoutes(entry).length === 0)
+    return yield* connectUnavailableError();
   const { prepared, descriptor } = yield* Effect.firstSuccessOf(
     usableRoutes(entry).map((route) => resolver.prepareForUpdate(routeEntry(entry, route))),
   );
@@ -92,7 +96,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     // Discovery still holds the old relay descriptor and would re-block the
     // environment from it, so replace that before clearing the block.
     const switchBackOn = Effect.gen(function* () {
-      if (hasRelayRoute(entry)) {
+      if (T3_CONNECT_INCLUDED && hasRelayRoute(entry)) {
         const discovery = yield* RelayEnvironmentDiscovery.RelayEnvironmentDiscovery;
         yield* discovery.refresh;
       }
@@ -215,7 +219,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     yield* onStage("resuming");
     const pollUrls = [
       prepared.httpBaseUrl,
-      ...connectionRoutes(entry).flatMap((route) => routeHttpBaseUrl(route) ?? []),
+      ...availableRoutes(entry).flatMap((route) => routeHttpBaseUrl(route) ?? []),
     ].filter((url, index, all) => all.indexOf(url) === index);
     const resumed = yield* Effect.firstSuccessOf(
       pollUrls.map((httpBaseUrl) =>

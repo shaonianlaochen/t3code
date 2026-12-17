@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import { errorDisplayMessage } from "./errors/translatable.ts";
 import {
   type AuthMcpClientAccess,
@@ -14,7 +15,7 @@ import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
 
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
-import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
+import { availableRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
 import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -125,11 +126,13 @@ export function linkableMachines(input: {
       const reported = (environment.serverConfig?.directEndpoints ?? []).map(
         (endpoint) => endpoint.httpBaseUrl,
       );
-      const routes = connectionRoutes(environment.entry).flatMap((route) => {
+      const routes = availableRoutes(environment.entry).flatMap((route) => {
         const url = route.target._tag === "RelayConnectionTarget" ? null : routeHttpBaseUrl(route);
         return url === null ? [] : [url];
       });
-      const connect = input.connect.get(environment.environmentId)?.environment.endpoint;
+      const connect = T3_CONNECT_INCLUDED
+        ? input.connect.get(environment.environmentId)?.environment.endpoint
+        : undefined;
       return {
         environmentId: environment.environmentId,
         label: environment.entry.target.label,
@@ -146,6 +149,7 @@ export function linkableMachines(input: {
         ].filter((url) => !isLoopbackUrl(url)),
       };
     });
+  if (!T3_CONNECT_INCLUDED) return saved;
   const savedIds = new Set<string>(saved.map((machine) => machine.environmentId));
   const connectOnly = [...input.connect.values()]
     .filter(
