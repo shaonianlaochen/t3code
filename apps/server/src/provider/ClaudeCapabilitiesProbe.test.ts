@@ -138,14 +138,16 @@ it.effect("shares the same Claude usage query only in one refresh", () =>
     const fs = yield* FileSystem.FileSystem;
     const configDir = yield* fs.makeTempDirectoryScoped();
     const settings = yield* decodeClaudeSettings({ binaryPath: "claude" });
-    const read = () =>
+    const read = (autoCompactWindow = "") =>
       probeClaudeCapabilities(
-        settings,
-        { PATH: hostPath, CLAUDE_CONFIG_DIR: configDir },
+        { ...settings, autoCompactWindow },
+        { PATH: hostPath, CLAUDE_CONFIG_DIR: configDir, CLAUDE_CODE_OAUTH_TOKEN: "fake" },
         configDir,
         "usageOnly",
       );
-    const results = yield* withUsageRefresh(Effect.all([read(), read()], { concurrency: 2 }));
+    const results = yield* withUsageRefresh(
+      Effect.all([read(), read("300000")], { concurrency: 2 }),
+    );
     assert.equal(
       results.every((r) => r.usage?.rate_limits_available),
       true,

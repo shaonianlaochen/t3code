@@ -78,10 +78,13 @@ export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function
     environment.CURSOR_API_ENDPOINT?.trim() ||
     DEFAULT_CURSOR_API_ENDPOINT
   ).replace(/\/$/, "");
-  const authToken = environment.CURSOR_AUTH_TOKEN?.trim();
+  const authToken = environment.CURSOR_AUTH_TOKEN?.trim() || undefined;
   const apiKey = environment.CURSOR_API_KEY?.trim();
+  const usageUrl = `${endpoint}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`;
   return yield* shareCursor(
-    [endpoint, authToken, authToken ? undefined : apiKey],
+    authToken
+      ? [URL.parse(usageUrl)?.href ?? usageUrl, "token", authToken]
+      : [endpoint, "key", apiKey],
     Effect.gen(function* () {
       let token = authToken;
       if (!token && apiKey) {
@@ -97,9 +100,7 @@ export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function
       if (!token) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
       const client = yield* HttpClient.HttpClient;
       const response = yield* client.execute(
-        HttpClientRequest.post(
-          `${endpoint}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`,
-        ).pipe(
+        HttpClientRequest.post(usageUrl).pipe(
           HttpClientRequest.bearerToken(token),
           HttpClientRequest.setHeaders({
             "connect-protocol-version": "1",

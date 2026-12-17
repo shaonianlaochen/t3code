@@ -1,3 +1,4 @@
+import { withUsageRefresh } from "@t3tools/provider-core/server/usageLimits";
 import { assert, it } from "@effect/vitest";
 import { Session } from "@opencode/client/effect";
 import * as Cause from "effect/Cause";
@@ -282,6 +283,32 @@ describe("OpenCode2Client native image jobs", () => {
 });
 
 describe("OpenCode2Client usage limits", () => {
+  it.effect("shares matching workspace reads but isolates credentials and directories", () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const opencode = yield* OpenCode2Client.make.pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            calls++;
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response(null, { status: 404 })),
+            );
+          }),
+        ),
+      );
+      const read = (password: string, directory: string) =>
+        opencode
+          .connect({ baseUrl: "https://remote.example/prefix", password })
+          .pipe(Effect.flatMap((api) => api.usageLimits(directory)));
+      yield* withUsageRefresh(
+        Effect.all([read("one", "/a"), read("one", "/a"), read("one", "/b"), read("two", "/a")], {
+          concurrency: "unbounded",
+        }),
+      );
+      assert.equal(calls, 3);
+    }),
+  );
   it.effect("reads the connected workspace and maps Go and Console budgets", () =>
     Effect.gen(function* () {
       let workspace = "wrk_remote";

@@ -547,7 +547,7 @@ const probeClaudeCapabilities = (
           }),
         });
         const init = await q.initializationResult();
-        return { q, init, graceMs };
+        return { q, init, graceMs, executablePath, claudeEnvironment };
       },
       catch: (cause) => new ClaudeCapabilitiesProbeSdkError({ operation: "initialize", cause }),
     });
@@ -555,7 +555,7 @@ const probeClaudeCapabilities = (
     Effect.timeout(
       resolveProviderProbeTimeoutMs("claude", CAPABILITIES_PROBE_TIMEOUT_MS, environment),
     ),
-    Effect.flatMap(({ q, init, graceMs }) =>
+    Effect.flatMap(({ q, init, graceMs, executablePath, claudeEnvironment }) =>
       Effect.gen(function* () {
         // Usage has its own deadline so a slow optional request cannot discard initialization.
         // Only the rate limits are read, so skip the local transcript scan that fills
@@ -566,7 +566,9 @@ const probeClaudeCapabilities = (
         const [usageResult, settingsResult] = yield* Effect.all(
           [
             includeUsage
-              ? shareUsage([claudeSettings, environment, cwd, init.account], readUsage(q))
+              ? claudeEnvironment.CLAUDE_CODE_OAUTH_TOKEN?.trim()
+                ? shareUsage([executablePath, claudeEnvironment, cwd, init.account], readUsage(q))
+                : readUsage(q)
               : Effect.undefined,
             includeSettings && getSettings
               ? Effect.tryPromise({

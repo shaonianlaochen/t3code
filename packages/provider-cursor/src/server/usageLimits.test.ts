@@ -109,9 +109,18 @@ describe("Cursor usage limits", () => {
       const read = (token: string, apiEndpoint = "") =>
         readCursorUsageLimits({ apiEndpoint }, { CURSOR_AUTH_TOKEN: token });
       const limits = yield* withUsageRefresh(
-        Effect.all([read("one"), read("one"), read("two"), read("one", "https://other.example")], {
-          concurrency: "unbounded",
-        }),
+        Effect.all(
+          [
+            read("one"),
+            read("one"),
+            read("two"),
+            read("one", "https://other.example"),
+            read("one", "https://Other.example:443/"),
+          ],
+          {
+            concurrency: "unbounded",
+          },
+        ),
       ).pipe(
         Effect.provideService(
           HttpClient.HttpClient,
@@ -126,7 +135,7 @@ describe("Cursor usage limits", () => {
           }),
         ),
       );
-      expect(limits.map((l) => l.windows[0]?.usedPercent)).toEqual([10, 10, 10, 10]);
+      expect(limits.map((l) => l.windows[0]?.usedPercent)).toEqual([10, 10, 10, 10, 10]);
       expect(calls).toBe(3);
     }),
   );
@@ -186,9 +195,13 @@ describe("Cursor usage limits", () => {
   it.effect("exchanges an API key to read its account limits", () =>
     Effect.gen(function* () {
       const requests: Array<readonly [string, string | undefined]> = [];
-      const limits = yield* readCursorUsageLimits(
-        { apiEndpoint: "" },
-        { CURSOR_API_KEY: "api-key" },
+      const read = (blank: boolean) =>
+        readCursorUsageLimits(
+          { apiEndpoint: "" },
+          { CURSOR_API_KEY: "api-key", ...(blank ? { CURSOR_AUTH_TOKEN: " " } : {}) },
+        );
+      const [limits, other] = yield* withUsageRefresh(
+        Effect.all([read(false), read(true)], { concurrency: 2 }),
       ).pipe(
         Effect.provideService(
           HttpClient.HttpClient,
@@ -207,6 +220,7 @@ describe("Cursor usage limits", () => {
           }),
         ),
       );
+      expect(other).toEqual(limits);
       expect(requests).toEqual([
         ["https://api2.cursor.sh/auth/exchange_user_api_key", "Bearer api-key"],
         [
