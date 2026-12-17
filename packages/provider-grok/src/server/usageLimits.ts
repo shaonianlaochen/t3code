@@ -9,6 +9,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import {
+  makeUsageProbe,
   clampPercent,
   makeUnavailableUsageLimits,
   makeUsageLimits,
@@ -158,6 +159,11 @@ const readGrokCredential = Effect.fn("readGrokCredential")(function* (
   return credential?.auth_mode === "api_key" ? undefined : credential;
 });
 
+const shareGrok = makeUsageProbe<
+  ReturnType<typeof makeUsageLimits>,
+  never,
+  HttpClient.HttpClient
+>();
 export const readGrokAccount = Effect.fn("readGrokAccount")(function* (
   environment: NodeJS.ProcessEnv = process.env,
 ) {
@@ -176,29 +182,32 @@ export const readGrokAccount = Effect.fn("readGrokAccount")(function* (
   if (!token) {
     return { email, usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }) };
   }
-  const usageLimits = yield* Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-    const response = yield* client.execute(
-      HttpClientRequest.get(GROK_USAGE_URL).pipe(HttpClientRequest.bearerToken(token)),
-    );
-    if (response.status === 403) {
-      const { error } = yield* HttpClientResponse.schemaBodyJson(GrokErrorResponse)(response);
-      // xAI refuses Grok Build while the account's privacy setting is a legacy mode.
-      if (error.includes("WKE=privacy-mode:")) {
-        return makeUnavailableUsageLimits({
-          checkedAt,
-          reason: "probeFailed",
-          message: "Switch your xAI account to Privacy Mode to show Grok usage limits.",
-        });
+  const usageLimits = yield* shareGrok(
+    [GROK_USAGE_URL, token],
+    Effect.gen(function* () {
+      const client = yield* HttpClient.HttpClient;
+      const response = yield* client.execute(
+        HttpClientRequest.get(GROK_USAGE_URL).pipe(HttpClientRequest.bearerToken(token)),
+      );
+      if (response.status === 403) {
+        const { error } = yield* HttpClientResponse.schemaBodyJson(GrokErrorResponse)(response);
+        // xAI refuses Grok Build while the account's privacy setting is a legacy mode.
+        if (error.includes("WKE=privacy-mode:")) {
+          return makeUnavailableUsageLimits({
+            checkedAt,
+            reason: "probeFailed",
+            message: "Switch your xAI account to Privacy Mode to show Grok usage limits.",
+          });
+        }
       }
-    }
-    const body = yield* HttpClientResponse.schemaBodyJson(GrokUsageResponse)(
-      yield* HttpClientResponse.filterStatusOk(response),
-    );
-    return grokUsageResponseToLimits(body, checkedAt);
-  }).pipe(
-    Effect.timeout("10 seconds"),
-    Effect.orElseSucceed(() => probeFailed),
+      const body = yield* HttpClientResponse.schemaBodyJson(GrokUsageResponse)(
+        yield* HttpClientResponse.filterStatusOk(response),
+      );
+      return grokUsageResponseToLimits(body, checkedAt);
+    }).pipe(
+      Effect.timeout("10 seconds"),
+      Effect.orElseSucceed(() => probeFailed),
+    ),
   );
   return { email, usageLimits };
 });

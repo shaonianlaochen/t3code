@@ -1,3 +1,4 @@
+import { shareRequest } from "@t3tools/provider-core/server/usageLimits";
 import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   HttpQuotaResponse,
@@ -33,7 +34,7 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
-import { makeCliproxyApi } from "./cliproxyApi.ts";
+import { makeCliproxyApi, managementUrl } from "./cliproxyApi.ts";
 import { isLoopbackHost } from "./loopbackHost.ts";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
@@ -127,20 +128,6 @@ function missingManagementKey(config: UsageLimitSourceConfig): string {
   return typeof config.managementKey === "string"
     ? "No management key configured."
     : "Could not read the management key from its secret provider.";
-}
-
-// Only share identical authorized operations within this pass. Never serialize the credential.
-function shareRequest<A>() {
-  const requests: Array<{ endpoint: string; key: string; run: Effect.Effect<A> }> = [];
-  const lock = Semaphore.makeUnsafe(1);
-  return (endpoint: string, key: string, request: Effect.Effect<A>) =>
-    Effect.gen(function* () {
-      const existing = requests.find((r) => r.endpoint === endpoint && r.key === key);
-      if (existing) return existing.run;
-      const run = yield* Effect.cached(request);
-      requests.push({ endpoint, key, run });
-      return run;
-    }).pipe(lock.withPermits(1), Effect.flatten);
 }
 
 /** @public */
@@ -306,7 +293,9 @@ export const make = Effect.gen(function* () {
               manual && config.kind === "http"
                 ? yield* post(url.origin, key, triggerHttpRefresh(url, key))
                 : undefined;
-            const snapshot = yield* read(config.kind + " " + url.href, key, load);
+            const endpoint =
+              config.kind === "cliproxy" ? managementUrl(url, "auth-files") : url.href;
+            const snapshot = yield* read(config.kind + " " + endpoint, key, load);
             return {
               ...snapshot,
               id,

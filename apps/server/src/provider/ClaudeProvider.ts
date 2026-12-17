@@ -1,3 +1,4 @@
+import { makeUsageProbe } from "@t3tools/provider-core/server/usageLimits";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK's spawn hook returns a Node child process.
 import * as NodeChildProcess from "node:child_process";
 
@@ -485,6 +486,16 @@ class ClaudeCapabilitiesProbeSdkError extends Schema.TaggedError<ClaudeCapabilit
   }
 }
 
+const readUsage = (q: ReturnType<typeof claudeQuery>) =>
+  Effect.tryPromise({
+    try: () =>
+      q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+        skipBehaviors: true,
+      }),
+    catch: (cause) => new ClaudeCapabilitiesProbeSdkError({ operation: "usage", cause }),
+  }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result);
+const shareUsage = makeUsageProbe<Effect.Success<ReturnType<typeof readUsage>>>();
+
 /** A never-yielding prompt allows local initialization IPC without sending an Anthropic request. */
 const probeClaudeCapabilities = (
   claudeSettings: ClaudeSettings,
@@ -555,14 +566,7 @@ const probeClaudeCapabilities = (
         const [usageResult, settingsResult] = yield* Effect.all(
           [
             includeUsage
-              ? Effect.tryPromise({
-                  try: () =>
-                    q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
-                      skipBehaviors: true,
-                    }),
-                  catch: (cause) =>
-                    new ClaudeCapabilitiesProbeSdkError({ operation: "usage", cause }),
-                }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result)
+              ? shareUsage([claudeSettings, environment, cwd, init.account], readUsage(q))
               : Effect.undefined,
             includeSettings && getSettings
               ? Effect.tryPromise({

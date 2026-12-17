@@ -1,3 +1,4 @@
+import { makeUsageProbe } from "@t3tools/provider-core/server/usageLimits";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { pipe } from "effect/Function";
 import * as DateTime from "effect/DateTime";
@@ -969,6 +970,7 @@ export const makeCodexSkillsProbe = Effect.fn("makeCodexSkillsProbe")(function* 
   });
 });
 
+const shareCodex = makeUsageProbe<CodexRateLimitsProbe>();
 export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function* (input: {
   readonly helper: Effect.Success<ReturnType<typeof makeCodexAppServerHelper>>;
   readonly codexSettings: CodexSettings;
@@ -1025,7 +1027,10 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
             ...(baseAuth ? { auth: baseAuth } : {}),
           };
         }
-        const rateLimits = yield* readCodexRateLimits(client, deadlineMs);
+        const rateLimits = yield* shareCodex(
+          [launch, accountResponse.account, configResponse.config],
+          readCodexRateLimits(client, deadlineMs),
+        );
         if ("failure" in rateLimits) {
           return {
             usageLimits: makeUnavailableUsageLimits({

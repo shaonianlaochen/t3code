@@ -1,3 +1,4 @@
+import { withUsageRefresh } from "@t3tools/provider-core/server/usageLimits";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeSqlite from "node:sqlite";
 
@@ -47,8 +48,9 @@ const DEFAULT_VERSION_STDOUT = "opencode 1.14.19\n";
 
 it.effect("reads Go limits with the instance's XDG credentials and preserves reset times", () =>
   Effect.gen(function* () {
+    let calls = 0;
     const resetsAt = "2026-09-17T12:00:00.000Z";
-    const limits = yield* readOpenCodeGoUsageLimits({
+    const read = readOpenCodeGoUsageLimits({
       enabled: true,
       serverUrl: "",
       environment: { XDG_DATA_HOME: "/instance/data", OPENCODE_API_KEY: "env-key" },
@@ -67,6 +69,7 @@ it.effect("reads Go limits with the instance's XDG credentials and preserves res
       Effect.provideService(
         HttpClient.HttpClient,
         HttpClient.make((request) => {
+          calls++;
           NodeAssert.equal(request.url, "https://opencode.ai/zen/go/v1/usage");
           NodeAssert.equal(request.headers.authorization, "Bearer instance-key");
           return Effect.succeed(
@@ -85,6 +88,9 @@ it.effect("reads Go limits with the instance's XDG credentials and preserves res
       ),
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
+    const [limits, other] = yield* withUsageRefresh(Effect.all([read, read], { concurrency: 2 }));
+    NodeAssert.equal(calls, 1);
+    NodeAssert.deepEqual(other, limits);
     NodeAssert.equal(limits.unavailable, undefined);
     NodeAssert.equal(
       limits.credentialFingerprint,

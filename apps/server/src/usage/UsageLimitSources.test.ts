@@ -783,3 +783,52 @@ it.effect(
     );
   },
 );
+
+it.effect("shares CLIProxy management page aliases without merging separate base paths", () => {
+  const seen: string[] = [];
+  const source = (path: string) => ({
+    kind: "cliproxy" as const,
+    enabled: true,
+    url: "https://hub.test" + path,
+    managementKey: "fixture",
+  });
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    seen.length = 0;
+    yield* sources.forceRefreshHttp;
+    expect(seen.sort()).toEqual([
+      "/other/v0/management/auth-files",
+      "/team/v0/management/auth-files",
+    ]);
+    expect((yield* sources.current).map((s) => s.id)).toEqual(["a", "b", "c"]);
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (refs) => Effect.succeed(refs.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({
+        usageLimitSources: {
+          [UsageLimitSourceId.make("a")]: source("/team"),
+          [UsageLimitSourceId.make("b")]: source("/team/management.html"),
+          [UsageLimitSourceId.make("c")]: source("/other/"),
+        },
+      }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request, url) =>
+          Effect.sync(() => {
+            seen.push(url.pathname);
+            return HttpClientResponse.fromWeb(request, Response.json({ files: [] }));
+          }),
+        ),
+      ),
+      NodeCrypto.layer,
+    ]),
+  );
+});

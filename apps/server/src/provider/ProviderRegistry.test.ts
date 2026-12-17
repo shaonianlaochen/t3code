@@ -2506,6 +2506,9 @@ it.layer(
         const manifest = yield* Ref.make(ModelManifest.BUNDLED_MODEL_MANIFEST);
         const updateEvents = yield* Ref.make<ReadonlyArray<string>>([]);
         const hookFails = yield* Ref.make(false);
+        const usageStarted = yield* Deferred.make<void>();
+        const releaseUsage = yield* Deferred.make<void>();
+        let usageCalls = 0;
         const makeInstance = (name: string) =>
           Effect.gen(function* () {
             const driver = ProviderDriverKind.make("codex");
@@ -2550,10 +2553,19 @@ it.layer(
                 refresh: Ref.update(probes, (count) => count + 1).pipe(
                   Effect.andThen(Ref.get(snapshotRef)),
                 ),
-                refreshUsage: Ref.update(snapshotRef, (current) => ({
-                  ...current,
-                  usageLimits: { checkedAt: "2026-06-10T00:05:00.000Z", windows: [] },
-                })),
+                refreshUsage: Effect.gen(function* () {
+                  if (name === "codex_first" && ++usageCalls === 1) {
+                    yield* Deferred.succeed(usageStarted, undefined);
+                    yield* Deferred.await(releaseUsage);
+                  }
+                }).pipe(
+                  Effect.andThen(
+                    Ref.update(snapshotRef, (current) => ({
+                      ...current,
+                      usageLimits: { checkedAt: "2026-06-10T00:05:00.000Z", windows: [] },
+                    })),
+                  ),
+                ),
                 streamChanges: Stream.empty,
                 applyUsageLimits: () => Effect.void,
               },
@@ -2667,7 +2679,19 @@ it.layer(
           // A limits refresh updates limits directly and skips full probes and maintenance checks.
           const probesBeforeLimits = yield* Ref.get(first.probes);
           yield* first.takeMaintenanceReads;
-          yield* registry.refreshUsageLimits();
+          const auto = yield* Effect.forkChild(registry.refreshUsageLimits());
+          yield* Deferred.await(usageStarted);
+          const manual = yield* Effect.forkChild(registry.refreshUsageLimits(undefined, true), {
+            startImmediately: true,
+          });
+          const repeated = yield* Effect.forkChild(registry.refreshUsageLimits(undefined, true), {
+            startImmediately: true,
+          });
+          yield* Deferred.succeed(releaseUsage, undefined);
+          yield* Fiber.join(auto);
+          yield* Fiber.join(manual);
+          yield* Fiber.join(repeated);
+          assert.strictEqual(usageCalls, 2);
           assert.strictEqual(yield* Ref.get(first.probes), probesBeforeLimits);
           assert.deepStrictEqual(yield* first.takeMaintenanceReads, []);
           const refreshedFirst = (yield* registry.getProviders).find(

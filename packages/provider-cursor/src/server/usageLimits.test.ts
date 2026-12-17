@@ -1,3 +1,4 @@
+import { withUsageRefresh } from "@t3tools/provider-core/server/usageLimits";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -101,6 +102,34 @@ describe("Cursor usage limits", () => {
       cursorUsageResponseToLimits({ planUsage: { totalPercentUsed: 150 } }, checkedAt).windows,
     ).toEqual([{ id: "totalPercentUsed", kind: "monthly", label: "Overall", usedPercent: 100 }]);
   });
+
+  it.effect("shares only matching endpoint and credential in a refresh", () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const read = (token: string, apiEndpoint = "") =>
+        readCursorUsageLimits({ apiEndpoint }, { CURSOR_AUTH_TOKEN: token });
+      const limits = yield* withUsageRefresh(
+        Effect.all([read("one"), read("one"), read("two"), read("one", "https://other.example")], {
+          concurrency: "unbounded",
+        }),
+      ).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            calls++;
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json({ planUsage: { totalPercentUsed: 10 } }),
+              ),
+            );
+          }),
+        ),
+      );
+      expect(limits.map((l) => l.windows[0]?.usedPercent)).toEqual([10, 10, 10, 10]);
+      expect(calls).toBe(3);
+    }),
+  );
 
   it.effect("requires explicit credentials and accepts an auth token", () =>
     Effect.gen(function* () {

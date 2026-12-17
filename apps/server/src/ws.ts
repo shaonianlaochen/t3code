@@ -2619,7 +2619,10 @@ export const layerWsRpc = (
                     : usageLimitSources.refresh
                   : Effect.void;
               yield* Effect.all(
-                [refreshSources, providerRegistry.refreshUsageLimits(input.instanceId)],
+                [
+                  refreshSources,
+                  providerRegistry.refreshUsageLimits(input.instanceId, input.fresh === true),
+                ],
                 { concurrency: "unbounded", discard: true },
               );
               return { providers: [] };
