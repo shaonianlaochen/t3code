@@ -212,18 +212,41 @@ it("keeps an environment id containing a comma apart from two environments", () 
 });
 
 describe("limits refresh cooldown", () => {
-  it("shares an in-flight check and skips duplicate automatic refreshes", async () => {
+  it("queues one manual refresh behind an automatic check and skips duplicate automatic refreshes", async () => {
     const id = EnvironmentId.make("limits-in-flight");
     const oldCheck = Promise.withResolvers<string>();
     const first = refreshUsageLimits(id, () => oldCheck.promise, true);
     const newCheck = vi.fn(async () => "new limits");
     const manual = refreshUsageLimits(id, newCheck);
+    const repeated = refreshUsageLimits(id, newCheck);
     expect(await refreshUsageLimits(id, newCheck, true)).toBeUndefined();
     expect(newCheck).not.toHaveBeenCalled();
     oldCheck.resolve("old limits");
     expect(await first).toBe("old limits");
-    expect(await manual).toBe("old limits");
-    expect(newCheck).not.toHaveBeenCalled();
+    expect(await manual).toBe("new limits");
+    expect(await repeated).toBe("new limits");
+    expect(newCheck).toHaveBeenCalledTimes(1);
+  });
+  it("runs the manual check even when the pending auto check rejects", async () => {
+    const id = EnvironmentId.make("limits-reject");
+    const first = refreshUsageLimits(
+      id,
+      async () => {
+        throw new Error("offline");
+      },
+      true,
+    );
+    const second = refreshUsageLimits(id, async () => "online");
+    await expect(first).rejects.toThrow("offline");
+    expect(await second).toBe("online");
+  });
+  it("coalesces concurrent manual refreshes and allows another after completion", async () => {
+    const id = EnvironmentId.make("limits-manual");
+    const check = vi.fn(async () => 1);
+    await Promise.all([refreshUsageLimits(id, check), refreshUsageLimits(id, check)]);
+    expect(check).toHaveBeenCalledTimes(1);
+    await refreshUsageLimits(id, check);
+    expect(check).toHaveBeenCalledTimes(2);
   });
 });
 
