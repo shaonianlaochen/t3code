@@ -1,0 +1,7 @@
+<resources>
+  <string name="tailnet_approval">Требуется одобрение</string>
+  <string name="tailnet_input">Требуется ввод</string>
+  <string name="tailnet_failed">Ошибка выполнения</string>
+  <string name="tailnet_completed">Выполнение завершено</string>
+  <string name="tailnet_summary">Непрочитанные уведомления</string>
+</resources>

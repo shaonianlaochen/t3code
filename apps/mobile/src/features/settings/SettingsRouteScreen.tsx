@@ -1,3 +1,4 @@
+import { localNotifications } from "../agent-awareness/tailnetDelivery";
 import {
   navigationCustomizationAvailable,
   overflowNavigationTabs,
@@ -149,7 +150,19 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+      connections={[
+        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+        ...(localNotifications
+          ? [
+              {
+                id: "SettingsNotifications",
+                icon: "bell.badge",
+                label: gt("Notifications"),
+                target: "SettingsNotifications",
+              } satisfies SettingsListRow,
+            ]
+          : []),
+      ]}
     />
   );
 }

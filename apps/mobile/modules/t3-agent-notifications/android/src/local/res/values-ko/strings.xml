@@ -1,0 +1,7 @@
+<resources>
+  <string name="tailnet_approval">승인 필요</string>
+  <string name="tailnet_input">입력 필요</string>
+  <string name="tailnet_failed">실행 실패</string>
+  <string name="tailnet_completed">실행 완료</string>
+  <string name="tailnet_summary">읽지 않은 알림</string>
+</resources>

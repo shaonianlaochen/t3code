@@ -29,6 +29,7 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as RpcSession from "../rpc/session.ts";
+import { liveSessionKey } from "./liveSession.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { type EnvironmentShellState, makeEnvironmentShellState } from "./shell.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
@@ -204,6 +205,11 @@ describe("environment shell synchronization", () => {
       yield* SubscriptionRef.changes(shellState).pipe(
         Stream.filter((state) => state.status === "live"),
         Stream.runHead,
+      );
+
+      const currentSocket = Option.getOrThrow(yield* SubscriptionRef.get(activeSession));
+      expect((yield* SubscriptionRef.get(shellState)).liveSession).toBe(
+        liveSessionKey(currentSocket),
       );
 
       // Observe before publishing so no batch can arrive before the subscription.

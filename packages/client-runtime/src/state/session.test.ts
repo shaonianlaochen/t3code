@@ -83,7 +83,9 @@ const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
     Effect.sync(() => registry.dispose()),
   );
   const results = yield* Queue.unbounded<AsyncResult.AsyncResult<AuthSessionState, unknown>>();
-  const atom = createEnvironmentSessionAtoms(runtime).sessionStateAtom(TARGET.environmentId);
+  const sessions = createEnvironmentSessionAtoms(runtime);
+  const atom = sessions.sessionStateAtom(TARGET.environmentId);
+  const verified = () => registry.get(sessions.verifiedSessionAtom(TARGET.environmentId));
   const unsubscribe = registry.subscribe(atom, (result) => Queue.offerUnsafe(results, result), {
     immediate: true,
   });
@@ -94,12 +96,30 @@ const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
       if (!result.waiting && result._tag !== "Initial") return result;
     }
   });
-  return { transport, nextSettled };
+  return { transport, nextSettled, verified };
 });
 
 const unreachable = () => Promise.reject(new TypeError("Network request failed"));
 
 describe("environment session state", () => {
+  it.effect("ties verified permissions to the socket even when both replies are identical", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness((n) =>
+        n === 2 ? unreachable() : Promise.resolve(Response.json(SESSION)),
+      );
+      yield* harness.nextSettled();
+      const key = harness.verified()?.key;
+      expect(key).toBeDefined();
+      yield* SubscriptionRef.set(harness.transport, Option.some(rpcSession()));
+      yield* harness.nextSettled();
+      expect(harness.verified()).toBeNull();
+      yield* SubscriptionRef.set(harness.transport, Option.some(rpcSession()));
+      yield* harness.nextSettled();
+      expect(harness.verified()?.key).toBeDefined();
+      expect(harness.verified()?.key).not.toBe(key);
+    }),
+  );
+
   it.effect("fetches permissions again when the connection is re-established", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness((requestNumber) =>

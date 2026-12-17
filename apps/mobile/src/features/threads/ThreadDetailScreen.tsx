@@ -168,6 +168,7 @@ import {
   environmentThreadShells,
   threadEnvironment,
 } from "../../state/threads";
+import { focusedThreadAtom, visibleThreadAtom } from "../../state/visibleThread";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadStreamHaptics } from "./threadStreamHaptics";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -390,11 +391,16 @@ const wakeAwareVisitShell = Atom.family((key: string) => {
   }).pipe(Atom.withLabel(`mobile-thread-visit-shell:${key}`));
 });
 
-const threadVisitTracker = createThreadVisitTracker({
-  threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
-  sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
-  visit: threadEnvironment.visit,
+const visibleVisit = Atom.family((key: string) => {
+  const viewingAtom = Atom.make((get) => get(visibleThreadAtom) === key);
+  return createThreadVisitTracker({
+    viewingAtom,
+    threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
+    sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
+    visit: threadEnvironment.visit,
+  })(parseThreadKey(key));
 });
+const idleVisit = Atom.make(null);
 
 // Past the composer's 180 ms height animation.
 const COMPOSER_HEIGHT_SETTLE_MS = 220;
@@ -1249,13 +1255,21 @@ function ThreadDetailBody(
   };
   const showContent = props.showContent ?? true;
   // Showing the thread counts as viewing it, before its live shell arrives too.
-  useAtomMount(
-    threadVisitTracker(
-      showContent && !props.draftMode
-        ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
-        : null,
-    ),
+  const viewingKey =
+    showContent && !props.draftMode
+      ? threadKey({ environmentId: props.environmentId, threadId: props.selectedThread.id })
+      : null;
+  useFocusEffect(
+    useCallback(() => {
+      if (!viewingKey) return;
+      appAtomRegistry.set(focusedThreadAtom, viewingKey);
+      return () => {
+        if (appAtomRegistry.get(focusedThreadAtom) === viewingKey)
+          appAtomRegistry.set(focusedThreadAtom, null);
+      };
+    }, [viewingKey]),
   );
+  useAtomMount(viewingKey ? visibleVisit(viewingKey) : idleVisit);
   const layoutVariant = props.layoutVariant ?? "compact";
   const isSplitLayout = layoutVariant !== "compact";
   const contentMaxWidth =

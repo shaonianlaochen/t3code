@@ -1,0 +1,7 @@
+<resources>
+  <string name="tailnet_approval">承認が必要です</string>
+  <string name="tailnet_input">入力が必要です</string>
+  <string name="tailnet_failed">実行に失敗しました</string>
+  <string name="tailnet_completed">実行が完了しました</string>
+  <string name="tailnet_summary">未読の通知</string>
+</resources>

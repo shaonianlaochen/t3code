@@ -5822,5 +5822,14 @@
   "7385ca17ce898a69": "Laufende Subagenten",
   "f1fe5ff1f4c8bef4": "Halte ein Element gedrückt, um es in eine andere Zeile oder zu „Ausgeblendet“ zu ziehen. Tippe auf den Titel, Branch oder Umgebung, um die Darstellung zu ändern.",
   "0d42104c6921fb4a": "Eine Zeile",
-  "c799f2ecb8c6429a": "Auf zwei Zeilen umbrechen"
+  "c799f2ecb8c6429a": "Auf zwei Zeilen umbrechen",
+  "aa80b4a0f8102158": "Pausiert, bis der gewählte Endpunkt wieder verbunden ist",
+  "30a950fbb5eb3695": "Für Hinweise über Tailscale verbinden",
+  "d744e01af9282533": "Geteilte VPN-Adresse. Nur aktivieren, wenn {host} dein Tailscale-Endpunkt ist.",
+  "05eaacdc1245f8b5": "Verbunden über {host}",
+  "34649337e175f16f": "Tailscale-Hinweise",
+  "1860cb875870c03c": "Hinweise nutzen die aktive Verbindung dieses Geräts. Wenn Android die App anhält, können ungelesene Hinweise erst nach der Wiederverbindung eintreffen.",
+  "4f7875288658be2e": "Kopple eine Umgebung, um Hinweise zu aktivieren.",
+  "2df93eb7f301e5c4": "Hinweise sind aus. Prüfe Benachrichtigungsrechte und Speicher und versuche es erneut.",
+  "5885e82bf4666358": "Android-Benachrichtigungskanäle"
 }

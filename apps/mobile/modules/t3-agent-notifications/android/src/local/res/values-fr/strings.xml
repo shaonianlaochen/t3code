@@ -1,0 +1,7 @@
+<resources>
+  <string name="tailnet_approval">Approbation requise</string>
+  <string name="tailnet_input">Réponse requise</string>
+  <string name="tailnet_failed">Échec de l’exécution</string>
+  <string name="tailnet_completed">Exécution terminée</string>
+  <string name="tailnet_summary">Alertes non lues</string>
+</resources>

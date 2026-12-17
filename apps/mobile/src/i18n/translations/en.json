@@ -5824,5 +5824,14 @@
   "7385ca17ce898a69": "Running subagents",
   "f1fe5ff1f4c8bef4": "Touch and hold an item to drag it to another line, or to Hidden to hide it. Tap the title, Branch or Environment to change how it shows.",
   "0d42104c6921fb4a": "One line",
-  "c799f2ecb8c6429a": "Wrap to two lines"
+  "c799f2ecb8c6429a": "Wrap to two lines",
+  "aa80b4a0f8102158": "Paused until the selected endpoint reconnects",
+  "30a950fbb5eb3695": "Connect through Tailscale to enable alerts",
+  "d744e01af9282533": "Shared VPN address. Enable only if {host} is your Tailscale endpoint.",
+  "05eaacdc1245f8b5": "Connected through {host}",
+  "34649337e175f16f": "Tailscale alerts",
+  "1860cb875870c03c": "Alerts use this device’s active connection. If Android suspends the app, unread alerts can arrive after reconnection.",
+  "4f7875288658be2e": "Pair an environment to enable alerts.",
+  "2df93eb7f301e5c4": "Alerts are off. Check notification permission and storage, then try again.",
+  "5885e82bf4666358": "Android notification channels"
 }

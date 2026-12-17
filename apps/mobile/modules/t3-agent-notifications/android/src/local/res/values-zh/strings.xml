@@ -1,0 +1,7 @@
+<resources>
+  <string name="tailnet_approval">需要审批</string>
+  <string name="tailnet_input">需要输入</string>
+  <string name="tailnet_failed">运行失败</string>
+  <string name="tailnet_completed">运行完成</string>
+  <string name="tailnet_summary">未读提醒</string>
+</resources>
