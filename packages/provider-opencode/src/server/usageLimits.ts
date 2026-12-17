@@ -14,6 +14,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import {
+  makeUsageProbe,
   clampPercent,
   makeUnavailableUsageLimits,
   makeUsageLimits,
@@ -83,6 +84,30 @@ const readStoredApiKey = (databasePath: string, integrationId: "opencode" | "ope
     catch: (cause) => new OpenCodeCredentialReadError({ databasePath, cause }),
   }).pipe(Effect.orElseSucceed(() => undefined));
 
+const readUsage = Effect.fnUntraced(function* (key: string) {
+  const client = yield* HttpClient.HttpClient;
+  const response = yield* client.execute(
+    HttpClientRequest.get("https://opencode.ai/zen/go/v1/usage").pipe(
+      HttpClientRequest.bearerToken(key),
+    ),
+  );
+  const status = response.status;
+  // Decode once per key. Each instance still tries its own fallback credentials.
+  const body =
+    status === 401 || status === 403
+      ? undefined
+      : yield* HttpClientResponse.filterStatusOk(response).pipe(
+          Effect.flatMap(HttpClientResponse.schemaBodyJson(UsageResponse)),
+        );
+  return { status, body };
+});
+type GoRead = ReturnType<typeof readUsage>;
+const shareGo = makeUsageProbe<
+  Effect.Success<GoRead>,
+  Effect.Error<GoRead>,
+  HttpClient.HttpClient
+>();
+
 /** External OpenCode servers own their credentials; never read the host's account for them. */
 export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(function* (input: {
   readonly enabled: boolean;
@@ -133,24 +158,20 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
     let apiKey = keys[0];
     if (!apiKey) return unsupported;
 
-    const client = yield* HttpClient.HttpClient;
-    const readUsage = (key: string) =>
-      client.execute(
-        HttpClientRequest.get("https://opencode.ai/zen/go/v1/usage").pipe(
-          HttpClientRequest.bearerToken(key),
-        ),
-      );
-    let response = yield* readUsage(apiKey);
+    let result = yield* shareGo(apiKey, readUsage(apiKey));
     for (const key of keys.slice(1)) {
-      if (response.status !== 401 && response.status !== 403) break;
+      if (result.status !== 401 && result.status !== 403) break;
       apiKey = key;
-      response = yield* readUsage(apiKey);
+      result = yield* shareGo(apiKey, readUsage(apiKey));
     }
-    // A valid Zen key can exist without a Go subscription.
-    if (response.status === 403) return unsupported;
-    const body = yield* HttpClientResponse.filterStatusOk(response).pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(UsageResponse)),
-    );
+    if (result.status === 403) return unsupported;
+    const body = result.body;
+    if (!body)
+      return makeUnavailableUsageLimits({
+        checkedAt,
+        reason: "probeFailed",
+        message: "OpenCode Go could not read usage.",
+      });
     const windows: ServerProviderUsageWindow[] = [
       {
         id: "go_rolling",

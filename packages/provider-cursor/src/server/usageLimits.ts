@@ -1,6 +1,7 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 import type { CursorSettings } from "../settings.ts";
 import { CURSOR_USAGE_WINDOWS } from "@t3tools/shared/usageLimits";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -9,6 +10,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import {
+  makeUsageProbe,
   clampPercent,
   makeUnavailableUsageLimits,
   makeUsageLimits,
@@ -62,19 +64,64 @@ export function cursorUsageResponseToLimits(
     : makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
 }
 
+// Effect.cached drops interrupted operations. A late join after the caller's deadline
+// must see a terminal timeout instead of sending another request with the same token.
+function singleAttempt<A, E, R>(request: Effect.Effect<A, E, R>) {
+  let started = false;
+  return Effect.suspend((): Effect.Effect<A, E | Cause.TimeoutError, R> => {
+    if (started) return Effect.fail(new Cause.TimeoutError());
+    started = true;
+    return request;
+  });
+}
+
+const shareExchange = makeUsageProbe<
+  string,
+  Effect.Error<ReturnType<typeof exchangeCursorApiKey>>,
+  HttpClient.HttpClient
+>();
+const readDashboard = Effect.fnUntraced(function* (
+  usageUrl: string,
+  token: string,
+  checkedAt: string,
+) {
+  const client = yield* HttpClient.HttpClient;
+  const response = yield* client.execute(
+    HttpClientRequest.post(usageUrl).pipe(
+      HttpClientRequest.bearerToken(token),
+      HttpClientRequest.setHeaders({
+        "connect-protocol-version": "1",
+        "x-cursor-client-type": "cli",
+      }),
+      HttpClientRequest.bodyJsonUnsafe({}),
+    ),
+  );
+  const body = yield* HttpClientResponse.schemaBodyJson(CursorUsageResponse)(
+    yield* HttpClientResponse.filterStatusOk(response),
+  );
+  return cursorUsageResponseToLimits(body, checkedAt);
+});
+type DashboardRead = ReturnType<typeof readDashboard>;
+const shareDashboard = makeUsageProbe<
+  Effect.Success<DashboardRead>,
+  Effect.Error<DashboardRead> | Cause.TimeoutError,
+  HttpClient.HttpClient
+>();
 export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function* (
   settings: Pick<CursorSettings, "apiEndpoint">,
   environment: NodeJS.ProcessEnv = process.env,
 ) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
+  const endpoint = (
+    settings.apiEndpoint?.trim() ||
+    environment.CURSOR_API_ENDPOINT?.trim() ||
+    DEFAULT_CURSOR_API_ENDPOINT
+  ).replace(/\/$/, "");
+  const authToken = environment.CURSOR_AUTH_TOKEN?.trim() || undefined;
+  const apiKey = environment.CURSOR_API_KEY?.trim();
+  const usageUrl = `${endpoint}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`;
   return yield* Effect.gen(function* () {
-    const endpoint = (
-      settings.apiEndpoint?.trim() ||
-      environment.CURSOR_API_ENDPOINT?.trim() ||
-      DEFAULT_CURSOR_API_ENDPOINT
-    ).replace(/\/$/, "");
-    let token = environment.CURSOR_AUTH_TOKEN?.trim();
-    const apiKey = environment.CURSOR_API_KEY?.trim();
+    let token = authToken;
     if (!token && apiKey) {
       if (endpoint !== DEFAULT_CURSOR_API_ENDPOINT) {
         return makeUnavailableUsageLimits({
@@ -83,24 +130,13 @@ export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function
           message: "Cursor usage for an API key requires the default Cursor endpoint.",
         });
       }
-      token = yield* exchangeCursorApiKey(apiKey);
+      token = yield* shareExchange(apiKey, singleAttempt(exchangeCursorApiKey(apiKey)));
     }
     if (!token) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
-    const client = yield* HttpClient.HttpClient;
-    const response = yield* client.execute(
-      HttpClientRequest.post(`${endpoint}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`).pipe(
-        HttpClientRequest.bearerToken(token),
-        HttpClientRequest.setHeaders({
-          "connect-protocol-version": "1",
-          "x-cursor-client-type": "cli",
-        }),
-        HttpClientRequest.bodyJsonUnsafe({}),
-      ),
+    return yield* shareDashboard(
+      [URL.parse(usageUrl)?.href ?? usageUrl, token],
+      singleAttempt(readDashboard(usageUrl, token, checkedAt)),
     );
-    const body = yield* HttpClientResponse.schemaBodyJson(CursorUsageResponse)(
-      yield* HttpClientResponse.filterStatusOk(response),
-    );
-    return cursorUsageResponseToLimits(body, checkedAt);
   }).pipe(
     Effect.timeout("10 seconds"),
     Effect.orElseSucceed(() =>

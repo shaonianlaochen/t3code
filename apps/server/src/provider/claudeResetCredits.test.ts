@@ -1,3 +1,4 @@
+import { withUsageRefresh } from "@t3tools/provider-core/server/usageLimits";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -132,8 +133,10 @@ describe("claudeResetCreditsToContract", () => {
 effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
   it.effect("reads the grants with the CLI's request", () =>
     Effect.gen(function* () {
+      let calls = 0;
       const { configDir } = yield* writeLogin;
       const client = HttpClient.make((request) => {
+        calls++;
         expect(request.method).toBe("GET");
         expect(request.url).toBe("https://api.anthropic.com/api/oauth/usage");
         expect(UrlParams.toString(request.urlParams)).toBe("cedar_ember=1&skip_spend=1");
@@ -149,10 +152,15 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
           ),
         );
       });
-      const credits = yield* ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0").pipe(
+      const read = ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0").pipe(
         Effect.provideService(HostProcess.Platform, "linux"),
         Effect.provideService(HttpClient.HttpClient, client),
       );
+      const [credits, other] = yield* withUsageRefresh(
+        Effect.all([read, read], { concurrency: 2 }),
+      );
+      expect(calls).toBe(1);
+      expect(other).toEqual(credits);
       expect(credits).toMatchObject({ availableCount: 1, nextCreditId: "grant_a" });
     }),
   );

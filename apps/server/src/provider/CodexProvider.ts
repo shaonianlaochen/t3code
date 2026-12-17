@@ -1,3 +1,4 @@
+import { makeUsageProbe } from "@t3tools/provider-core/server/usageLimits";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { pipe } from "effect/Function";
 import * as DateTime from "effect/DateTime";
@@ -910,7 +911,8 @@ export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(fu
       readonly environment: NodeJS.ProcessEnv;
     }) =>
       withCodexAppServerClient({ ...launch, cwd: process.cwd() }).pipe(
-        Effect.map(({ client }) => client),
+        // The CLI only identifies its workspace in the quota reply. Never share across helpers.
+        Effect.map(({ client }) => ({ client, share: makeUsageProbe<CodexRateLimitsProbe>() })),
       ),
     idleTimeToLive: CODEX_SKILLS_HELPER_IDLE_TTL,
   });
@@ -925,7 +927,10 @@ export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(fu
       readonly launchArgs?: string | undefined;
       readonly environment?: NodeJS.ProcessEnv | undefined;
     },
-    use: (client: CodexClient.CodexAppServerClient["Service"]) => Effect.Effect<A, E>,
+    use: (
+      client: CodexClient.CodexAppServerClient["Service"],
+      share: ReturnType<typeof makeUsageProbe<CodexRateLimitsProbe>>,
+    ) => Effect.Effect<A, E>,
   ) {
     const launch = {
       binaryPath: input.binaryPath,
@@ -939,7 +944,7 @@ export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(fu
     );
     yield* Effect.forEach(stale, (key) => RcMap.invalidate(helpers, key), { discard: true });
     return yield* RcMap.get(helpers, launch).pipe(
-      Effect.flatMap(use),
+      Effect.flatMap(({ client, share }) => use(client, share)),
       Effect.scoped,
       // RcMap keeps a failed spawn, and a dead helper keeps failing; drop it so the retry respawns.
       Effect.onError(() => RcMap.invalidate(helpers, launch)),
@@ -991,7 +996,7 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
     environment: resolvedEnvironment,
   };
   return yield* input.helper
-    .withClient(launch, (client) =>
+    .withClient(launch, (client, shareCodex) =>
       Effect.gen(function* () {
         const [accountResponse, configResponse] = yield* Effect.all(
           [
@@ -1025,7 +1030,10 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
             ...(baseAuth ? { auth: baseAuth } : {}),
           };
         }
-        const rateLimits = yield* readCodexRateLimits(client, deadlineMs);
+        const rateLimits = yield* shareCodex(
+          [accountResponse.account, configResponse.config],
+          readCodexRateLimits(client, deadlineMs),
+        );
         if ("failure" in rateLimits) {
           return {
             usageLimits: makeUnavailableUsageLimits({

@@ -1,3 +1,4 @@
+import { withUsageRefresh } from "@t3tools/provider-core/server/usageLimits";
 // @effect-diagnostics nodeBuiltinImport:off - resolves the mock ACP agent script path relative to this test file.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -611,6 +612,49 @@ describe("Grok usage limits", () => {
 });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("readGrokAccount", (it) => {
+  it.effect(
+    "shares an authorized credential within one round, keeping other accounts separate",
+    () =>
+      Effect.gen(function* () {
+        let calls = 0;
+        const read = (key: string) =>
+          readGrokAccount({
+            GROK_AUTH: JSON.stringify({ "https://accounts.x.ai/sign-in": { key } }),
+          });
+        const round = Effect.all([read("x"), read("x"), read("y"), read("")], {
+          concurrency: "unbounded",
+        }).pipe(
+          withUsageRefresh,
+          Effect.provideService(
+            FileSystem.FileSystem,
+            FileSystem.makeNoop({ readFileString: () => Effect.succeed("") }),
+          ),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.sync(() => {
+                calls++;
+                const percent = request.headers.authorization === "Bearer x" ? 12 : 24;
+                return HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({ config: { creditUsagePercent: percent } }),
+                );
+              }),
+            ),
+          ),
+        );
+        const first = yield* round;
+        expect(first.map((v) => v.usageLimits.windows[0]?.usedPercent)).toEqual([
+          12,
+          12,
+          24,
+          undefined,
+        ]);
+        expect(calls).toBe(2);
+        yield* round;
+        expect(calls).toBe(4);
+      }),
+  );
   it.effect("reads the configured Grok home and prefers the current login scope to legacy", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

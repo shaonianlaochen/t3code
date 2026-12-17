@@ -663,3 +663,182 @@ it.effect("forceRefreshHttp requires HTTPS off loopback and a non-empty auth key
     ]),
   );
 });
+
+it.effect(
+  "shares one refresh per endpoint and credential and exposes a failed POST even if the GET succeeds",
+  () => {
+    const posts: string[] = [];
+    const reads: string[] = [];
+    const source = (
+      managementKey: string,
+      url = "https://quota.test/quota?team=a%20b&region=c",
+    ) => ({
+      enabled: true,
+      kind: "http" as const,
+      url,
+      managementKey,
+    });
+    const client = HttpClient.make((request) =>
+      Effect.sync(() => {
+        const bucket = request.headers.authorization === "Bearer fixture-a" ? "a" : "b";
+        const post = request.method === "POST";
+        (post ? posts : reads).push(bucket);
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json(
+            { version: 1, accounts: [] },
+            { status: post && bucket === "b" ? 503 : 200 },
+          ),
+        );
+      }),
+    );
+    return Effect.gen(function* () {
+      const sources = yield* UsageLimitSources.make;
+      yield* sources.refresh;
+      reads.length = 0;
+      yield* sources.forceRefreshHttp;
+      expect(posts.sort()).toEqual(["a", "b"]);
+      expect(reads.sort()).toEqual(["a", "a", "b"]);
+      const current = yield* sources.current;
+      expect(current.map((s) => s.id)).toEqual(["first", "alias", "separate", "ordered"]);
+      expect(current.map((s) => Boolean(s.error))).toEqual([false, false, true, false]);
+    }).pipe(
+      Effect.provide([
+        Layer.succeed(SecretResolver.SecretResolver, {
+          label: (provider) => Effect.succeed(provider),
+          read: (refs) => Effect.succeed(refs.map(() => undefined)),
+          invalidate: () => Effect.void,
+        }),
+        ServerSettings.layerTest({
+          usageLimitSources: {
+            [UsageLimitSourceId.make("first")]: source("fixture-a"),
+            [UsageLimitSourceId.make("alias")]: source(
+              "fixture-a",
+              "https://QUOTA.test:443/quota?team=a+b&region=c",
+            ),
+            [UsageLimitSourceId.make("separate")]: source("fixture-b"),
+            [UsageLimitSourceId.make("ordered")]: source(
+              "fixture-a",
+              "https://quota.test/quota?region=c&team=a+b",
+            ),
+          },
+        }),
+        Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+          shouldRunScopeWork: () => Effect.succeed(false),
+        }),
+        Layer.succeed(HttpClient.HttpClient, client),
+        NodeCrypto.layer,
+      ]),
+    );
+  },
+);
+
+it.effect(
+  "publishes a completed quota while a sibling POST is pending and reports cooldown",
+  () => {
+    let manual = false;
+    const client = HttpClient.make((request, url) => {
+      if (request.method === "POST" && url.hostname === "slow.test") return Effect.never;
+      if (request.method === "POST") manual = true;
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json(
+            { version: 1, accounts: [] },
+            { headers: request.method === "POST" ? { "X-Quota-Refresh-Skipped": "cooldown" } : {} },
+          ),
+        ),
+      );
+    });
+    const source = (host: string) => ({
+      enabled: true,
+      kind: "http" as const,
+      url: "https://" + host + "/quota",
+      managementKey: "fixture",
+    });
+    return Effect.gen(function* () {
+      const sources = yield* UsageLimitSources.make;
+      yield* sources.refresh;
+      const pending = yield* Effect.forkChild(sources.forceRefreshHttp);
+      const partial = yield* sources.streamChanges.pipe(
+        Stream.filter((list) => list.some((s) => s.id === "fast" && s.error !== undefined)),
+        Stream.runHead,
+        Effect.flatMap(Effect.fromOption),
+      );
+      expect(manual).toBe(true);
+      expect(partial.find((s) => s.id === "fast")?.error).toMatch(/cooldown/i);
+      expect(partial.find((s) => s.id === "slow")?.error).toBeUndefined();
+      yield* TestClock.adjust("31 seconds");
+      yield* Fiber.join(pending);
+      expect((yield* sources.current).find((s) => s.id === "slow")?.error).toBeTruthy();
+    }).pipe(
+      Effect.provide([
+        Layer.succeed(SecretResolver.SecretResolver, {
+          label: (provider) => Effect.succeed(provider),
+          read: (refs) => Effect.succeed(refs.map(() => undefined)),
+          invalidate: () => Effect.void,
+        }),
+        ServerSettings.layerTest({
+          usageLimitSources: {
+            [UsageLimitSourceId.make("slow")]: source("slow.test"),
+            [UsageLimitSourceId.make("fast")]: source("fast.test"),
+          },
+        }),
+        Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+          shouldRunScopeWork: () => Effect.succeed(false),
+        }),
+        Layer.succeed(HttpClient.HttpClient, client),
+        NodeCrypto.layer,
+      ]),
+    );
+  },
+);
+
+it.effect("shares CLIProxy management page aliases without merging separate base paths", () => {
+  const seen: string[] = [];
+  const source = (path: string) => ({
+    kind: "cliproxy" as const,
+    enabled: true,
+    url: "https://hub.test" + path,
+    managementKey: "fixture",
+  });
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    seen.length = 0;
+    yield* sources.forceRefreshHttp;
+    expect(seen.sort()).toEqual([
+      "/other/v0/management/auth-files",
+      "/team/v0/management/auth-files",
+    ]);
+    expect((yield* sources.current).map((s) => s.id)).toEqual(["a", "b", "c"]);
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (refs) => Effect.succeed(refs.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({
+        usageLimitSources: {
+          [UsageLimitSourceId.make("a")]: source("/team"),
+          [UsageLimitSourceId.make("b")]: source("/team/management.html"),
+          [UsageLimitSourceId.make("c")]: source("/other/"),
+        },
+      }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request, url) =>
+          Effect.sync(() => {
+            seen.push(url.pathname);
+            return HttpClientResponse.fromWeb(request, Response.json({ files: [] }));
+          }),
+        ),
+      ),
+      NodeCrypto.layer,
+    ]),
+  );
+});
