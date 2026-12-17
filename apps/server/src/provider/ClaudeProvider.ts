@@ -532,22 +532,23 @@ const probeClaudeCapabilities = (
           : undefined;
     return yield* Effect.tryPromise({
       try: async () => {
+        const options = buildClaudeCapabilitiesProbeQueryOptions({
+          executablePath,
+          abortController: abort,
+          environment: claudeEnvironment,
+          cwd,
+          managedMcpConfig,
+          spawnVia,
+        });
         const q = claudeQuery({
           // oxlint-disable-next-line require-yield -- never yields, so no prompt reaches the API
           prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
             await waitForAbortSignal(abort.signal);
           })(),
-          options: buildClaudeCapabilitiesProbeQueryOptions({
-            executablePath,
-            abortController: abort,
-            environment: claudeEnvironment,
-            cwd,
-            managedMcpConfig,
-            spawnVia,
-          }),
+          options,
         });
         const init = await q.initializationResult();
-        return { q, init, graceMs, executablePath, claudeEnvironment };
+        return { q, init, graceMs, executablePath, claudeEnvironment: options.env };
       },
       catch: (cause) => new ClaudeCapabilitiesProbeSdkError({ operation: "initialize", cause }),
     });
@@ -566,7 +567,7 @@ const probeClaudeCapabilities = (
         const [usageResult, settingsResult] = yield* Effect.all(
           [
             includeUsage
-              ? claudeEnvironment.CLAUDE_CODE_OAUTH_TOKEN?.trim()
+              ? claudeEnvironment?.CLAUDE_CODE_OAUTH_TOKEN?.trim()
                 ? shareUsage([executablePath, claudeEnvironment, cwd, init.account], readUsage(q))
                 : readUsage(q)
               : Effect.undefined,

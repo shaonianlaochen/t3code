@@ -63,9 +63,36 @@ export function cursorUsageResponseToLimits(
     : makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
 }
 
-const shareCursor = makeUsageProbe<
-  ReturnType<typeof makeUsageLimits>,
-  never,
+const shareExchange = makeUsageProbe<
+  string,
+  Effect.Error<ReturnType<typeof exchangeCursorApiKey>>,
+  HttpClient.HttpClient
+>();
+const readDashboard = Effect.fnUntraced(function* (
+  usageUrl: string,
+  token: string,
+  checkedAt: string,
+) {
+  const client = yield* HttpClient.HttpClient;
+  const response = yield* client.execute(
+    HttpClientRequest.post(usageUrl).pipe(
+      HttpClientRequest.bearerToken(token),
+      HttpClientRequest.setHeaders({
+        "connect-protocol-version": "1",
+        "x-cursor-client-type": "cli",
+      }),
+      HttpClientRequest.bodyJsonUnsafe({}),
+    ),
+  );
+  const body = yield* HttpClientResponse.schemaBodyJson(CursorUsageResponse)(
+    yield* HttpClientResponse.filterStatusOk(response),
+  );
+  return cursorUsageResponseToLimits(body, checkedAt);
+});
+type DashboardRead = ReturnType<typeof readDashboard>;
+const shareDashboard = makeUsageProbe<
+  Effect.Success<DashboardRead>,
+  Effect.Error<DashboardRead>,
   HttpClient.HttpClient
 >();
 export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function* (
@@ -81,47 +108,31 @@ export const readCursorUsageLimits = Effect.fn("readCursorUsageLimits")(function
   const authToken = environment.CURSOR_AUTH_TOKEN?.trim() || undefined;
   const apiKey = environment.CURSOR_API_KEY?.trim();
   const usageUrl = `${endpoint}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`;
-  return yield* shareCursor(
-    authToken
-      ? [URL.parse(usageUrl)?.href ?? usageUrl, "token", authToken]
-      : [endpoint, "key", apiKey],
-    Effect.gen(function* () {
-      let token = authToken;
-      if (!token && apiKey) {
-        if (endpoint !== DEFAULT_CURSOR_API_ENDPOINT) {
-          return makeUnavailableUsageLimits({
-            checkedAt,
-            reason: "unsupported",
-            message: "Cursor usage for an API key requires the default Cursor endpoint.",
-          });
-        }
-        token = yield* exchangeCursorApiKey(apiKey);
-      }
-      if (!token) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
-      const client = yield* HttpClient.HttpClient;
-      const response = yield* client.execute(
-        HttpClientRequest.post(usageUrl).pipe(
-          HttpClientRequest.bearerToken(token),
-          HttpClientRequest.setHeaders({
-            "connect-protocol-version": "1",
-            "x-cursor-client-type": "cli",
-          }),
-          HttpClientRequest.bodyJsonUnsafe({}),
-        ),
-      );
-      const body = yield* HttpClientResponse.schemaBodyJson(CursorUsageResponse)(
-        yield* HttpClientResponse.filterStatusOk(response),
-      );
-      return cursorUsageResponseToLimits(body, checkedAt);
-    }).pipe(
-      Effect.timeout("10 seconds"),
-      Effect.orElseSucceed(() =>
-        makeUnavailableUsageLimits({
+  return yield* Effect.gen(function* () {
+    let token = authToken;
+    if (!token && apiKey) {
+      if (endpoint !== DEFAULT_CURSOR_API_ENDPOINT) {
+        return makeUnavailableUsageLimits({
           checkedAt,
-          reason: "probeFailed",
-          message: "Cursor could not read usage limits.",
-        }),
-      ),
+          reason: "unsupported",
+          message: "Cursor usage for an API key requires the default Cursor endpoint.",
+        });
+      }
+      token = yield* shareExchange(apiKey, exchangeCursorApiKey(apiKey));
+    }
+    if (!token) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+    return yield* shareDashboard(
+      [URL.parse(usageUrl)?.href ?? usageUrl, token],
+      readDashboard(usageUrl, token, checkedAt),
+    );
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.orElseSucceed(() =>
+      makeUnavailableUsageLimits({
+        checkedAt,
+        reason: "probeFailed",
+        message: "Cursor could not read usage limits.",
+      }),
     ),
   );
 });

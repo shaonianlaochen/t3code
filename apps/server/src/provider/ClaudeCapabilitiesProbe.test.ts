@@ -141,7 +141,12 @@ it.effect("shares the same Claude usage query only in one refresh", () =>
     const read = (autoCompactWindow = "") =>
       probeClaudeCapabilities(
         { ...settings, autoCompactWindow },
-        { PATH: hostPath, CLAUDE_CONFIG_DIR: configDir, CLAUDE_CODE_OAUTH_TOKEN: "fake" },
+        {
+          PATH: hostPath,
+          CLAUDE_CONFIG_DIR: configDir,
+          CLAUDE_CODE_OAUTH_TOKEN: "fake",
+          CLAUDE_CODE_AUTO_CONNECT_IDE: autoCompactWindow ? "0" : "1",
+        },
         configDir,
         "usageOnly",
       );

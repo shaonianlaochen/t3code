@@ -269,6 +269,7 @@ export const make = Effect.gen(function* () {
   return OpenCode2Client.of({
     connect: Effect.fn("OpenCode2Client.connect")(function ({ baseUrl, password }) {
       const authorization = basicAuthorization(password);
+      const usageRoot = HttpClientRequest.prependUrl(HttpClientRequest.get("/"), baseUrl).url;
       const authenticated = HttpClient.mapRequest(
         httpClient,
         HttpClientRequest.setHeader("Authorization", authorization),
@@ -279,7 +280,7 @@ export const make = Effect.gen(function* () {
           client,
           usageLimits: (directory) =>
             shareWorkspace(
-              [URL.parse(baseUrl)?.href ?? baseUrl, authorization, directory],
+              [URL.parse(usageRoot)?.href ?? usageRoot, authorization, directory],
               readServerUsageLimits(directory).pipe(
                 Effect.provideService(
                   HttpClient.HttpClient,

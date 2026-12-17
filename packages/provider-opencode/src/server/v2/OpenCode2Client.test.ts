@@ -297,14 +297,23 @@ describe("OpenCode2Client usage limits", () => {
           }),
         ),
       );
-      const read = (password: string, directory: string) =>
+      const read = (password: string, directory: string, suffix = "") =>
         opencode
-          .connect({ baseUrl: "https://remote.example/prefix", password })
+          .connect({ baseUrl: "https://remote.example/prefix" + suffix, password })
           .pipe(Effect.flatMap((api) => api.usageLimits(directory)));
       yield* withUsageRefresh(
-        Effect.all([read("one", "/a"), read("one", "/a"), read("one", "/b"), read("two", "/a")], {
-          concurrency: "unbounded",
-        }),
+        Effect.all(
+          [
+            read("one", "/a"),
+            read("one", "/a"),
+            read("one", "/a", "/"),
+            read("one", "/b"),
+            read("two", "/a"),
+          ],
+          {
+            concurrency: "unbounded",
+          },
+        ),
       );
       assert.equal(calls, 3);
     }),

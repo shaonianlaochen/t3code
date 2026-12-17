@@ -200,8 +200,18 @@ describe("Cursor usage limits", () => {
           { apiEndpoint: "" },
           { CURSOR_API_KEY: "api-key", ...(blank ? { CURSOR_AUTH_TOKEN: " " } : {}) },
         );
-      const [limits, other] = yield* withUsageRefresh(
-        Effect.all([read(false), read(true)], { concurrency: 2 }),
+      const [limits, other, direct] = yield* withUsageRefresh(
+        Effect.all(
+          [
+            read(false),
+            read(true),
+            readCursorUsageLimits(
+              { apiEndpoint: "" },
+              { CURSOR_AUTH_TOKEN: "api-key-access-token" },
+            ),
+          ],
+          { concurrency: 2 },
+        ),
       ).pipe(
         Effect.provideService(
           HttpClient.HttpClient,
@@ -221,6 +231,7 @@ describe("Cursor usage limits", () => {
         ),
       );
       expect(other).toEqual(limits);
+      expect(direct).toEqual(limits);
       expect(requests).toEqual([
         ["https://api2.cursor.sh/auth/exchange_user_api_key", "Bearer api-key"],
         [
