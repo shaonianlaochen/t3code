@@ -592,7 +592,8 @@ it.effect("binds a workflow to the server profile, independent of the definition
       assert.isFalse(expected!.enabledProviders.includes("off"));
       yield* fileSystem.writeFileString(
         at("profile.ts"),
-        'if (!T3.runtimeProfile) throw Error("missing profile");\n' + greet("ok"),
+        'if (!(await Effect.runPromise(T3.runtimeProfile))?.enabledProviders.includes("visible")) throw Error("missing profile");\n' +
+          greet("ok"),
       );
       const found = yield* WorkflowRuntime.loadDefinitions(
         at("profile.ts"),
@@ -604,22 +605,24 @@ it.effect("binds a workflow to the server profile, independent of the definition
     }
   }).pipe(
     Effect.provide(
-      ServerSettingsService.layerTest({
-        providerInstances: {
-          [ProviderInstanceId.make("visible")]: {
-            driver: ProviderDriverKind.make("codex"),
-            enabled: true,
-            config: {},
+      Layer.merge(
+        NodeServices.layer,
+        ServerSettingsService.layerTest({
+          providerInstances: {
+            [ProviderInstanceId.make("visible")]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              config: {},
+            },
+            [ProviderInstanceId.make("off")]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: false,
+              config: {},
+            },
           },
-          [ProviderInstanceId.make("off")]: {
-            driver: ProviderDriverKind.make("codex"),
-            enabled: false,
-            config: {},
-          },
-        },
-      }),
+        }),
+      ),
     ),
-    Effect.provide(NodeServices.layer),
     Effect.scoped,
   ),
 );
