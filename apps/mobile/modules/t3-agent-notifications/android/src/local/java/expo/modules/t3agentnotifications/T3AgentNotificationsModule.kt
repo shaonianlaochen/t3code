@@ -62,28 +62,28 @@ class T3AgentNotificationsModule : Module() {
         val notificationManager = manager(context)
         val active = notificationManager.activeNotifications.filter { it.tag?.startsWith(prefix) == true }
         val target = thread?.let { prefix + Uri.encode(it) }
+        if (target != null) notificationManager.cancel(target, ALERT)
         val remaining = active.any { it.id == ALERT && it.tag != target }
-        active.filter { target == null || it.tag == target || (it.id == SUMMARY && !remaining) }
+        active.filter { target == null || (it.id == SUMMARY && !remaining) }
           .forEach { notificationManager.cancel(it.tag, it.id) }
       }
       Unit
     }
     Function("post") { environment: String, thread: String, kind: String, scheme: String, grouped: Boolean ->
-      appContext.reactContext?.let { post(it, environment, thread, kind, scheme, grouped) }
-      Unit
+      appContext.reactContext?.let { post(it, environment, thread, kind, scheme, grouped) } ?: false
     }
   }
 
   @SuppressLint("MissingPermission")
-  private fun post(context: Context, environment: String, thread: String, kind: String, scheme: String, grouped: Boolean) {
-    if (environment.isBlank() || thread.isBlank() || !scheme.matches(Regex("[a-z][a-z0-9+.-]*"))) return
-    val spec = channels[kind] ?: return
+  private fun post(context: Context, environment: String, thread: String, kind: String, scheme: String, grouped: Boolean): Boolean {
+    if (environment.isBlank() || thread.isBlank() || !scheme.matches(Regex("[a-z][a-z0-9+.-]*"))) return false
+    val spec = channels[kind] ?: return false
     val manager = manager(context)
-    if (!manager.areNotificationsEnabled()) return
+    if (!manager.areNotificationsEnabled()) return false
     createChannels(context)
     val channel = "tailnet-$kind"
-    if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return
-    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+    if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return false
     val path = Uri.Builder().scheme(scheme).authority("local-alert").appendPath(environment).appendPath(thread).build()
     launch.setAction(Intent.ACTION_VIEW).setData(path)
       .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -96,14 +96,16 @@ class T3AgentNotificationsModule : Module() {
       .setAutoCancel(true)
       .setContentIntent(open)
     if (grouped) builder.setGroup(group).setSilent(true)
-    try {
+    return try {
       manager.notify(group + Uri.encode(thread), ALERT, builder.build())
       if (grouped) {
         manager.notify(group, SUMMARY, builder.setGroupSummary(true)
           .setContentTitle(context.getString(R.string.tailnet_summary)).build())
       }
+      true
     } catch (_: SecurityException) {
       // Android can revoke permission between the check and delivery.
+      false
     }
   }
 }

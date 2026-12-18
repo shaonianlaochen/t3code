@@ -19,11 +19,23 @@ import { appAtomRegistry as registry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { environmentShell } from "../../state/shell";
 import { visibleThreadAtom } from "../../state/visibleThread";
-import { activeAlertRoute, alertRoutes, reconcileAlerts, type AlertHistory } from "./tailnetAlerts";
+import {
+  activeAlertRoute,
+  alertRoutes,
+  reconcileAlerts,
+  type AlertHistory,
+  type PendingWake,
+} from "./tailnetAlerts";
 
 interface LocalNotifications {
   allowed(): boolean;
-  post(environment: string, thread: string, kind: string, scheme: string, grouped: boolean): void;
+  post(
+    environment: string,
+    thread: string,
+    kind: string,
+    scheme: string,
+    grouped: boolean,
+  ): boolean;
   cancel(environment: string | null, thread: string | null): void;
   openChannels(): void;
 }
@@ -173,7 +185,7 @@ export async function setAlerts(id: EnvironmentId, enabled: boolean) {
 
 function watchEnvironment(id: EnvironmentId, native: LocalNotifications) {
   let session: symbol | null = null;
-  let pendingWakes = new Map<string, number>();
+  let pendingWakes = new Map<string, PendingWake>();
   let release: ReturnType<typeof setTimeout> | undefined;
   const update = () => {
     clearTimeout(release);
@@ -194,19 +206,22 @@ function watchEnvironment(id: EnvironmentId, native: LocalNotifications) {
       previous: grant.history,
       visible: visible?.environmentId === id ? visible.threadId : null,
       now: Date.now(),
+      replaying: session !== live.session,
       pendingWakes: session === live.session ? pendingWakes : new Map(),
     });
     pendingWakes = result.wakes;
     if (pendingWakes.size) {
-      release = setTimeout(update, Math.max(0, Math.min(...pendingWakes.values()) - Date.now()));
+      let due = Infinity;
+      for (const wake of pendingWakes.values()) due = Math.min(due, wake.due);
+      release = setTimeout(update, Math.max(0, due - Date.now()));
     }
-    const grouped = session !== live.session && result.posts.length > 1;
     session = live.session;
     if (!result.changed) return;
     grant.history = result.history;
     if (!save()) return;
     for (const thread of result.cancel) native.cancel(id, thread);
     const scheme = Constants.expoConfig?.scheme;
+    let refused = false;
     for (const event of result.posts) {
       if (
         grants.get(id) !== grant ||
@@ -215,14 +230,21 @@ function watchEnvironment(id: EnvironmentId, native: LocalNotifications) {
       )
         return;
       if (!native.allowed()) return disable(id);
-      native.post(
+      const accepted = native.post(
         id,
         event.thread,
         event.kind,
         (Array.isArray(scheme) ? scheme[0] : scheme) ?? "t3code",
-        grouped,
+        event.grouped,
       );
+      if (!accepted) {
+        // A muted replacement never overwrites the previous notification for this thread.
+        native.cancel(id, event.thread);
+        grant.history.set(event.thread, { key: event.key, at: event.at, posted: false });
+        refused = true;
+      }
     }
+    if (refused) save();
   };
   const stopVisible = registry.subscribe(visibleThreadAtom, update);
   const stopLive = registry.subscribe(readyAtom(id), update, { immediate: true });

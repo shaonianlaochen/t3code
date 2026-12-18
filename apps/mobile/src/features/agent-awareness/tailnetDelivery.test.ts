@@ -3,7 +3,14 @@ import {
   BearerConnectionTarget,
   BearerConnectionProfile,
 } from "@t3tools/client-runtime/connection";
-import { AuthOrchestrationReadScope, EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationReadScope,
+  EnvironmentId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -45,13 +52,15 @@ function snapshot(
   status = "live",
   liveSession = session,
   ids = [base.id],
-  wake = false,
+  wake: boolean | ThreadId = false,
+  pendingRuntimeRequest: OrchestrationV2ThreadShell["pendingRuntimeRequest"] = null,
 ) {
   const threads = ids.map((thread) => ({
     ...base,
     id: thread,
-    status: "completed",
-    latestRunBackgroundWake: wake,
+    status: pendingRuntimeRequest ? "waiting" : "completed",
+    pendingRuntimeRequest,
+    latestRunBackgroundWake: wake === true || wake === thread,
     latestRunId: RunId.make("r" + n),
     latestRunCompletedAt: DateTime.makeUnsafe(1781913600000 + n * 1000),
   }));
@@ -65,7 +74,11 @@ function snapshot(
 }
 const shell = Atom.make(snapshot(1)).pipe(Atom.keepAlive);
 let stored: string | null = null;
-const native = { post: vi.fn(), cancel: vi.fn(), allowed: vi.fn(() => true) };
+const native = {
+  post: vi.fn<(...args: [string, string, string, string, boolean]) => boolean>(() => true),
+  cancel: vi.fn(),
+  allowed: vi.fn(() => true),
+};
 const request = vi.fn<() => Promise<void>>();
 const write = vi.fn((_key: string, value: string) => {
   stored = value;
@@ -222,3 +235,47 @@ it("confirms a background completion once, and drops superseded or disconnected 
   vi.advanceTimersByTime(5000);
   expect(native.post).toHaveBeenCalledOnce();
 });
+
+it("retires a resolved approval even if Android refuses its replacement", async () => {
+  await setAlerts(id, true);
+  registry.set(
+    shell,
+    snapshot(2, "live", session, [base.id], false, {
+      id: RuntimeRequestId.make("approval"),
+      kind: "command",
+      createdAt: DateTime.makeUnsafe(1781913602000),
+    }),
+  );
+  expect(native.post).toHaveBeenCalledWith(id, base.id, "waiting_for_approval", "t3code", false);
+  native.post.mockReturnValueOnce(false);
+  registry.set(shell, snapshot(3));
+  expect(native.cancel).toHaveBeenCalledWith(id, base.id);
+  expect(stored).toContain('"posted":false');
+  stop();
+  stop = installTailnetAlerts();
+  registry.set(shell, snapshot(3));
+  expect(native.post).toHaveBeenCalledTimes(2);
+});
+
+it.each([true, base.id])(
+  "keeps mixed and delayed replay silent across the grace period (%s)",
+  async (wake) => {
+    vi.useFakeTimers();
+    await setAlerts(id, true);
+    const ids = [base.id, ThreadId.make("other")];
+    registry.set(shell, snapshot(2, "cached"));
+    registry.set(shell, snapshot(3, "live", session, ids, wake));
+    expect(native.post).toHaveBeenCalledTimes(wake === true ? 0 : 1);
+    vi.advanceTimersByTime(2000);
+    registry.set(shell, snapshot(3, "live", session, ids, wake));
+    vi.advanceTimersByTime(3000);
+    expect(native.post.mock.calls.map((call) => call[4])).toEqual([true, true]);
+    registry.set(shell, snapshot(4));
+    expect(native.post).toHaveBeenLastCalledWith(id, base.id, "completed", "t3code", false);
+    registry.set(shell, snapshot(5, "cached"));
+    registry.set(shell, snapshot(6, "live", session, ids, true));
+    await setAlerts(id, false);
+    vi.advanceTimersByTime(5000);
+    expect(native.post).toHaveBeenCalledTimes(3);
+  },
+);

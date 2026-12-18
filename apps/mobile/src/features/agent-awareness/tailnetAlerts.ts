@@ -186,6 +186,8 @@ function currentAlert(
   return { thread: row.id, kind: phase, key: JSON.stringify([phase, id]), at };
 }
 
+export type PendingWake = { due: number; grouped: boolean };
+
 export function reconcileAlerts(input: {
   environmentId: EnvironmentId;
   rows: readonly Row[];
@@ -193,14 +195,15 @@ export function reconcileAlerts(input: {
   previous: AlertHistory | null;
   visible: ThreadId | null;
   now: number;
-  pendingWakes?: ReadonlyMap<string, number>;
+  replaying?: boolean;
+  pendingWakes?: ReadonlyMap<string, PendingWake>;
 }) {
   const { environmentId, rows, previous, visible, now } = input;
   const children = childRequests(rows);
   const history: AlertHistory = new Map(previous);
-  const posts: LocalAlert[] = [];
+  const posts: (LocalAlert & { grouped: boolean })[] = [];
   const cancel: string[] = [];
-  const wakes = new Map<string, number>();
+  const wakes = new Map<string, PendingWake>();
   let changed = previous === null;
   const live = new Set<string>();
   for (const row of rows) {
@@ -216,14 +219,22 @@ export function reconcileAlerts(input: {
     if (!alert) continue;
     const prior = previous?.get(row.id);
     const { at, key } = alert;
+    const snoozeShell =
+      row.snoozedUntil == null
+        ? null
+        : presentThreadShell(
+            environmentId,
+            row,
+            child ? (child.kind === "user_input" ? "user_input" : "approval") : null,
+          );
     const silent =
       visible === row.id ||
-      (row.snoozedUntil != null &&
-        (effectiveSnoozed(presentThreadShell(environmentId, row), {
+      (snoozeShell !== null &&
+        (effectiveSnoozed(snoozeShell, {
           now: new Date(now).toISOString(),
         }) ||
           ((row.snoozedAt == null || at >= DateTime.toEpochMillis(row.snoozedAt)) &&
-            effectiveSnoozed(presentThreadShell(environmentId, row), {
+            effectiveSnoozed(snoozeShell, {
               now: new Date(at).toISOString(),
             }))));
     if (prior && (at < prior.at || key === prior.key)) {
@@ -232,16 +243,17 @@ export function reconcileAlerts(input: {
     }
     const posted = !silent && previous !== null;
     // Like the Web client, allow a final background wake to supersede a progress wake.
-    if (posted && row.latestRunBackgroundWake && alert.kind === "completed") {
-      const token = JSON.stringify([row.id, key]);
-      const due = input.pendingWakes?.get(token) ?? now + 5_000;
-      if (due > now) {
-        wakes.set(token, due);
-        continue;
-      }
-    }
     if (posted) {
-      posts.push(alert);
+      const token = JSON.stringify([row.id, key]);
+      const pending = input.pendingWakes?.get(token);
+      if (row.latestRunBackgroundWake && alert.kind === "completed") {
+        const wake = pending ?? { due: now + 5_000, grouped: false };
+        if (wake.due > now) {
+          wakes.set(token, wake);
+          continue;
+        }
+      }
+      posts.push({ ...alert, grouped: pending?.grouped ?? false });
       live.add(row.id);
     }
     history.set(row.id, { key, at, posted });
@@ -259,6 +271,10 @@ export function reconcileAlerts(input: {
       history.delete(thread);
       changed = true;
     }
+  }
+  if (input.replaying && posts.length + wakes.size > 1) {
+    for (const post of posts) post.grouped = true;
+    for (const wake of wakes.values()) wake.grouped = true;
   }
   return { history, posts, cancel, changed, wakes };
 }

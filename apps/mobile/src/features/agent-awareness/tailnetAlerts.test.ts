@@ -85,8 +85,8 @@ it("keeps visible, read, missing visits, archived, stopped, settled and snoozed 
   expect(check([{ ...run(3), lastVisitedAt: at(2) }]).posts).toHaveLength(1);
 });
 it("rolls user-only child requests into the parent with the original request identity", () => {
-  const child = (n: number, userOnly: boolean): OrchestrationV2ThreadShell => {
-    const row = request(n, true);
+  const child = (n: number, userOnly: boolean, input = true): OrchestrationV2ThreadShell => {
+    const row = request(n, input);
     return {
       ...row,
       id: ThreadId.make("child"),
@@ -95,6 +95,14 @@ it("rolls user-only child requests into the parent with the original request ide
       lineage: { rootThreadId: base.id, parentThreadId: base.id, relationshipToParent: "subagent" },
     };
   };
+  const snoozed = { ...base, snoozedAt: at(1), snoozedUntil: at(25) };
+  expect(check([snoozed, child(2, false)]).posts).toEqual([]);
+  expect(check([snoozed, child(2, true)]).posts).toMatchObject([
+    { thread: base.id, kind: "waiting_for_input" },
+  ]);
+  expect(check([snoozed, child(2, false, false)]).posts).toMatchObject([
+    { thread: base.id, kind: "waiting_for_approval" },
+  ]);
   expect(check([base, child(1, false)]).posts).toEqual([]);
   const first = check([base, child(1, true)]);
   expect(first.posts).toMatchObject([
