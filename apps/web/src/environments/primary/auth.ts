@@ -180,14 +180,14 @@ function getDesktopBootstrapCredential(): string | null {
     : null;
 }
 
+const readSession = PrimaryEnvironmentHttpClient.pipe(
+  Effect.flatMap((client) => client.auth.session({ headers: {} })),
+);
+
 export async function fetchSessionState(): Promise<AuthSessionState> {
   return retryTransientBootstrap(async () => {
     try {
-      return await runPrimaryHttp(
-        PrimaryEnvironmentHttpClient.pipe(
-          Effect.flatMap((client) => client.auth.session({ headers: {} })),
-        ),
-      );
+      return await runPrimaryHttp(readSession);
     } catch (error) {
       throw PrimaryEnvironmentRequestError.fromCause({
         operation: "fetch-session-state",
@@ -195,6 +195,25 @@ export async function fetchSessionState(): Promise<AuthSessionState> {
       });
     }
   });
+}
+
+export async function checkDisconnectedBrowserSession(signal: AbortSignal): Promise<void> {
+  const gate = resolvedAuthenticatedGateState;
+  if (!gate || bootstrapPromise || explicitPairingRequested) return;
+  // A socket close alone cannot distinguish a restart from a revoked pairing.
+  const session = await runPrimaryHttp(readSession.pipe(Effect.timeout("6 seconds"))).catch(
+    () => null,
+  );
+  if (
+    signal.aborted ||
+    explicitPairingRequested ||
+    gate !== resolvedAuthenticatedGateState ||
+    session?.authenticated !== false
+  ) {
+    return;
+  }
+  resolvedAuthenticatedGateState = null;
+  window.location.replace("/pair");
 }
 
 function readHttpApiStatus(error: unknown): number | null {
