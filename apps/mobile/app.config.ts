@@ -258,12 +258,12 @@ const config: ExpoConfig = {
         fallbackToCacheTimeout: 0,
       },
   ios: {
-    icon: variant.assets.iosIcon,
+    ...(!localAlerts && { icon: variant.assets.iosIcon }),
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: "ARK85ZXQ4Z",
+    ...(!localAlerts && { appleTeamId: "ARK85ZXQ4Z" }),
     associatedDomains: localAlerts
       ? []
       : [
@@ -335,9 +335,7 @@ const config: ExpoConfig = {
           },
         ],
   },
-  web: {
-    favicon: variant.assets.appIcon,
-  },
+  ...(!localAlerts && { web: { favicon: variant.assets.appIcon } }),
   plugins: [
     "expo-asset",
     [

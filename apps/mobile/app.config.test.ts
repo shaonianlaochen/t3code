@@ -37,6 +37,11 @@ it.each([
   expect(config.owner).toBeUndefined();
   expect(config.android?.googleServicesFile).toBeUndefined();
   expect(config.icon).toBeUndefined();
+  expect(config.ios?.icon).toBeUndefined();
+  expect(config.ios?.appleTeamId).toBeUndefined();
+  expect(config.web?.favicon).toBeUndefined();
+  expect(config.android?.adaptiveIcon).toBeUndefined();
+  expect(config.platforms).toEqual(["android"]);
 });
 
 it("uses local notifications without hosted associations, OTA or cloud fallback", async () => {
