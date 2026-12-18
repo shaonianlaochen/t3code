@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { GitCommandError } from "@t3tools/contracts";
@@ -16,6 +17,12 @@ import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TriageService from "./TriageService.ts";
 import { pickSourceRef } from "./TriageService.ts";
 
+const distribution = vi.hoisted(() => ({ connect: true }));
+vi.mock("@t3tools/shared/connectBuild", () => ({
+  get T3_CONNECT_INCLUDED() {
+    return distribution.connect;
+  },
+}));
 const MAIN = "a1dc856ee61278d0199c36d4bcdef5fdea4d21fe\trefs/heads/main";
 
 it("clones the server's release tag, peeling annotated tags to their commit", () => {
@@ -88,6 +95,20 @@ const readContext = Effect.gen(function* () {
   const [session] = yield* fs.readDirectory(sessions);
   return yield* fs.readFileString(`${sessions}/${session}/context.md`);
 });
+
+it.effect("prepares a local diagnostic session without any remote Git lookup", () =>
+  Effect.gen(function* () {
+    distribution.connect = false;
+    try {
+      const { triage, commands } = yield* makeTriage();
+      yield* triage.prepare({ client: {} });
+      assert.deepEqual(commands, []);
+      assert.notInclude(yield* readContext, "github.com");
+    } finally {
+      distribution.connect = true;
+    }
+  }).pipe(Effect.provide(TestLayer)),
+);
 
 it.effect("sessions started during a clone share it, and a release tag is looked up once", () =>
   Effect.gen(function* () {

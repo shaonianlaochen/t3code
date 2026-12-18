@@ -393,7 +393,7 @@ it.effect.each(
     ["startup", "open-url", "early-second-instance"].map((entry) => ({ included, entry })),
   ),
 )(
-  "receives hosted web sign-in via $entry with Connect included: $included",
+  "receives the expected Codex web sign-in callback via $entry with Connect included: $included",
   ({ entry, included }) =>
     Effect.gen(function* () {
       build.connect = included;
@@ -418,7 +418,9 @@ it.effect.each(
       }).toString();
       const request = {
         authorizationUrl: authorize.toString(),
-        returnUrl: "https://app.t3.codes/welcome#agents:remote-one",
+        returnUrl: included
+          ? "https://app.t3.codes/welcome#agents:remote-one"
+          : "http://127.0.0.1:3773/welcome#agents:remote-one",
         environmentId: EnvironmentId.make("remote-one"),
         instanceId: ProviderInstanceId.make("work"),
         flowId: "flow-one",

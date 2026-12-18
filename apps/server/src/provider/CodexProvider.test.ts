@@ -28,6 +28,7 @@ const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
 function makeFakeCodexAppServers() {
   const helpers: Array<{
     readonly codexHome: unknown;
+    readonly pluginsDisabled: boolean;
     readonly crash: Effect.Effect<void>;
     readonly requests: Array<unknown>;
     closed: boolean;
@@ -41,6 +42,8 @@ function makeFakeCodexAppServers() {
         Effect.asVoid,
       );
       const helper = {
+        pluginsDisabled:
+          command._tag === "StandardCommand" && command.args.includes("features.plugins=false"),
         codexHome: command._tag === "StandardCommand" ? command.options.env?.CODEX_HOME : undefined,
         crash,
         requests: [] as Array<unknown>,
@@ -142,6 +145,7 @@ it.effect("reuses one Codex skills helper per launch until it idles out", () =>
     assert.deepStrictEqual(yield* read("/alpha"), ["skill-in-/alpha"]);
     assert.deepStrictEqual(yield* read("/beta"), ["skill-in-/beta"]);
     assert.strictEqual(helpers.length, 1);
+    assert.isFalse(helpers[0]!.pluginsDisabled);
     assert.deepStrictEqual(helpers[0]!.requests, [
       { cwds: ["/alpha"], forceReload: true },
       { cwds: ["/beta"], forceReload: true },
@@ -392,6 +396,7 @@ it.effect("does not reuse usage after a helper switches workspace with the same 
             : undefined,
           "workspace-2",
         );
+        assert.isTrue(helpers.every((h) => h.pluginsDisabled));
         assert.deepStrictEqual(
           helpers.map((h) => h.requests.length),
           [1, 1],

@@ -732,6 +732,10 @@ const readCodexRateLimits = (
     ),
   );
 
+// Status and quota reads do not need marketplace sync. Keep user sessions and skill discovery unchanged.
+const probeLaunchArgs = (args: string) =>
+  T3_CONNECT_INCLUDED ? args : `${args} --config features.plugins=false`;
+
 const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(function* (input: {
   readonly probeTimeoutMs: number;
   readonly binaryPath: string;
@@ -755,12 +759,10 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
           Effect.asVoid,
         ),
   );
-  // A status probe must not sync plugin marketplaces. User sessions and skill discovery keep their own options.
-  const opened = yield* withCodexAppServerClient(
-    T3_CONNECT_INCLUDED
-      ? input
-      : { ...input, launchArgs: `${input.launchArgs ?? ""} --config features.plugins=false` },
-  ).pipe(Scope.provide(processScope));
+  const opened = yield* withCodexAppServerClient({
+    ...input,
+    launchArgs: probeLaunchArgs(input.launchArgs ?? ""),
+  }).pipe(Scope.provide(processScope));
   pid = opened.pid;
   const { client, initialize } = opened;
 
@@ -998,7 +1000,9 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
   const launch = {
     binaryPath: input.codexSettings.binaryPath,
     homePath: input.codexSettings.homePath,
-    launchArgs: resolveCodexLaunchArgs(input.codexSettings.launchArgs, resolvedEnvironment),
+    launchArgs: probeLaunchArgs(
+      resolveCodexLaunchArgs(input.codexSettings.launchArgs, resolvedEnvironment),
+    ),
     environment: resolvedEnvironment,
   };
   return yield* input.helper

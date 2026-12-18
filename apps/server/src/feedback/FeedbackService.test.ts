@@ -1,4 +1,4 @@
-import * as NodeOS from "node:os";
+import { vi } from "vite-plus/test";
 
 import { expect, it } from "@effect/vitest";
 import {
@@ -410,6 +410,12 @@ it.effect("stores nothing and fails when agent feedback is off", () =>
   }),
 );
 
+// The scrubber deliberately ignores one- and two-character values, including short CI usernames.
+vi.mock("node:os", async (importOriginal) => {
+  const os = await importOriginal<typeof import("node:os")>();
+  return { ...os, userInfo: () => ({ ...os.userInfo(), username: "fixture-user-name" }) };
+});
+
 it.effect("scrubs the caller's private values and sends only the event contract", () =>
   Effect.gen(function* () {
     const { telemetry, events, cards, layer } = yield* harness;
@@ -425,7 +431,7 @@ it.effect("scrubs the caller's private values and sends only the event contract"
         {
           kind: "other",
           subject: "mcp__t3-code__t3_thread_read",
-          expected: `Reading /srv/checkouts/acme-app-7 on acme/secret-launch as ${NodeOS.userInfo().username}`,
+          expected: `Reading /srv/checkouts/acme-app-7 on acme/secret-launch as fixture-user-name`,
           actual:
             "git@github.com:acme/payments.git in Acme Payments with sk-proj-abcdefghij1234567890",
           workaround: "x".repeat(400),
