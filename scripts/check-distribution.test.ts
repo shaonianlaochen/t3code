@@ -27,3 +27,26 @@ it("keeps the local channel offline and refuses mixed Web artifacts", () => {
     NodeFS.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("keeps the private assistant out of Lio startup and distribution", () => {
+  const read = (path: string) =>
+    NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", path), "utf8");
+  const harness = JSON.parse(read("apps/personal-assistant-harness/package.json"));
+  expect(harness.private).toBe(true);
+  expect(JSON.parse(read("package.json")).scripts.start).toBe("vp run --filter t3 start");
+  for (const path of [
+    "apps/server/package.json",
+    "apps/web/package.json",
+    "apps/desktop/package.json",
+    "apps/mobile/package.json",
+    "scripts/dev-runner.ts",
+    "scripts/build-cli-archive.ts",
+    "scripts/build-desktop-artifact.ts",
+    "distribution/Dockerfile",
+    "distribution/compose.yaml",
+  ]) {
+    const input = read(path);
+    expect(input, path).not.toContain(harness.name);
+    expect(input, path).not.toMatch(/assistant-harness|personal-assistant-harness/);
+  }
+});

@@ -1,5 +1,7 @@
 # Personal Assistant Harness · M2
 
+> **实验模块，默认关闭，M2 仍为 BLOCK。** Lio 的常规启动、客户端与发行包不启动或分发本服务。工作区构建可能生成独立产物。以下独立命令仅供获准的隔离验证，勿连接真实资料。关闭模型分析并不能停止本地写入。
+
 单用户本机文字聊天服务，使用 TypeScript 和 Node.js。运行环境为 Linux、Node.js 24.22.3 或更新版本，以及 util-linux 提供的 `/usr/bin/flock`。SQLite 由 Node 内置，启动时检查 WAL 和 FTS5 trigram。无需 Python、外部数据库或运行中的 T3。默认示例只在本机回声，无产品遥测。
 
 ## 运行演示
