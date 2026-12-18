@@ -92,7 +92,7 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     const field = multi(x.slot.split("·")[0]!) ? x.slot.split("·")[0]! : x.slot;
     const rows = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} AND kind=${kind}
        AND (slot=${field} OR instr(slot,${field + "·"})=1)
-       AND state NOT IN ('retired','rolled_back') ORDER BY rowid DESC`;
+       ORDER BY rowid DESC`;
     const decision = adjudicate(rows, x, aliases, !source, prior);
     if (typeof decision === "string") {
       if (!source) return yield* conflict();

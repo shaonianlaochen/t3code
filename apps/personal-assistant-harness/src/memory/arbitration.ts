@@ -1,16 +1,17 @@
 // Candidate and holder checks adapted from PersonalClaw memory_formation.adjudicate
 // (eec2e9e, MIT). Unknown targets cannot fall back to ADD in a private memory.
 import type { Candidate } from "./dream.ts";
-import { identity, multi, normalize, type Aliases } from "./identity.ts";
+import { identity, lineage, multi, normalize, type Aliases } from "./identity.ts";
 import type { Claim } from "./search.ts";
 
 export function adjudicate(
-  rows: readonly Claim[],
+  versions: readonly Claim[],
   x: Candidate,
   aliases: Aliases,
   manual: boolean,
   prior?: string,
 ) {
+  const rows = versions.filter((c) => c.state !== "retired" && c.state !== "rolled_back");
   const many = multi(x.slot.split("·")[0]!);
   const matching = (value: string) => {
     const keys = aliases(identity(x.slot, value));
@@ -27,6 +28,13 @@ export function adjudicate(
   if ((prior || x.previous || x.denial) && !targets.length) return "unknown_target";
   if (targets.length > 1) return "ambiguous_target";
   const target = targets[0];
+  // Old spellings reserve an identity even after its displayed value changes.
+  // An obsolete spelling can block a new assertion, never select a live correction target.
+  if (!manual && many && !matches.length) {
+    const keys = lineage(versions, [identity(x.slot, x.value)], aliases);
+    const owners = rows.filter((c) => keys.has(c.slot));
+    if (owners.some((c) => c.slot !== target?.slot)) return "superseded_target";
+  }
   const slot = target?.slot ?? x.slot;
   const existing = rows.filter((c) => c.slot === slot);
   const reflective = x.kind === "style" || x.kind === "interest";

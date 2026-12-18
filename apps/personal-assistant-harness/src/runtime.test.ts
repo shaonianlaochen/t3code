@@ -1552,6 +1552,30 @@ effectIt.layer(NodeServices.layer)("M2 analysis boundaries", (it) => {
 });
 
 effectIt.layer(NodeServices.layer)("M2 arbitration", (it) => {
+  it.effect("never reinterprets a correction without a multi-value target as an assertion", () =>
+    Effect.gen(function* () {
+      const c = yield* start(yield* fixture, {
+        config: analysisConfig,
+        fetch: async (url, init) => {
+          const body = await new Request(url, init).json();
+          if (!body.text) return Response.json(completion);
+          return structured({
+            act: "correct",
+            subject: "user",
+            field: "喜好",
+            value: "速写",
+            previous: "",
+            quote: "我喜欢速写",
+            assistant_span: "",
+          });
+        },
+      });
+      yield* c.send(yield* c.create(), "我喜欢速写");
+      yield* c.call(base + "dream", {});
+      expect((yield* c.call(memories)).data).toEqual([]);
+      expect((yield* c.call(base + "reflection-denials")).data).toHaveLength(1);
+    }),
+  );
   it.effect.each([
     ["横笛", "长笛"],
     ["长笛", "横笛"],
@@ -1569,7 +1593,7 @@ effectIt.layer(NodeServices.layer)("M2 arbitration", (it) => {
             subject: "user",
             field: "喜好",
             quote: user,
-            value: previous ? "竖琴" : original,
+            value: previous ? "竖琴" : user.slice(3),
             previous,
             assistant_span: "",
           });
@@ -1592,6 +1616,14 @@ effectIt.layer(NodeServices.layer)("M2 arbitration", (it) => {
         { value: "竖琴", state: "disputed", prior: rows[0]!.id },
       ]);
       expect((yield* c.call(base + "search", query("喜好"))).data).toEqual([]);
+      expect(
+        (yield* c.call(memories + "/" + rows[1]!.id, { value: "竖琴" }, {}, undefined, "PATCH"))
+          .status,
+      ).toBe(200);
+      yield* say("我喜欢" + alias);
+      expect(
+        ((yield* c.call(memories)).data as Item[]).filter((row) => row.state === "active"),
+      ).toMatchObject([{ value: "竖琴" }]);
     }),
   );
 });

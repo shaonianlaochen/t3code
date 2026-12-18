@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import { extract, protectedField, unsafe, type Candidate } from "./dream.ts";
-import { canonical, normalize } from "./identity.ts";
+import { canonical, multi, normalize } from "./identity.ts";
 
 const fields = [
   "姓名",
@@ -85,6 +85,7 @@ export function validateAnalysis(
     field === "兴趣" ||
     field === "表达方式" ||
     !user.includes(value) ||
+    (act === "correct" && multi(field) && !previous) ||
     (previous && (act !== "correct" || previous === value || !user.includes(previous)))
   )
     return "invalid";

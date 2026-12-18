@@ -43,7 +43,7 @@ export function lineage(
   rows: readonly Claim[],
   seeds: Iterable<string>,
   aliases: Aliases,
-  derived: (key: string) => readonly string[],
+  derived?: (key: string) => readonly string[],
 ) {
   const edges = new Map<string, Set<string>>();
   function connect(from: string, to: string) {
@@ -58,7 +58,7 @@ export function lineage(
   }
   const keys = new Set(seeds);
   for (const key of keys) {
-    for (const dependent of derived(key)) keys.add(dependent);
+    for (const dependent of derived?.(key) ?? []) keys.add(dependent);
     for (const alias of aliases(key)) keys.add(alias);
     for (const next of edges.get(key) ?? []) keys.add(next);
   }
