@@ -8,6 +8,7 @@ const actions = vi.hoisted(() => ({
   toast: vi.fn(),
   onOpenChange: vi.fn(),
   canManageProviders: true,
+  searchRegistry: vi.fn(),
 }));
 const settingsHooks = vi.hoisted(() => ({
   read: vi.fn(() => ({ providerInstances: {} })),
@@ -52,6 +53,10 @@ vi.mock(import("../ui/toast"), async (original) => {
 });
 vi.mock(import("./AcpRegistrySearchStep"), async (original) => ({
   ...(await original()),
+  useAcpRegistrySearch: (id: EnvironmentId, enabled: boolean) => {
+    if (enabled) actions.searchRegistry(id);
+    return { preparingId: null } as never;
+  },
   AcpRegistrySearchStep: ((props: {
     onPrepared: (agent: AcpRegistrySearchAgent) => void;
     onManualConfiguration: () => void;
@@ -142,6 +147,7 @@ async function prepareCodexInstance() {
 function setup() {
   actions.canManageProviders = true;
   actions.toast.mockReset();
+  actions.searchRegistry.mockReset();
   actions.onOpenChange.mockReset();
   settingsHooks.read.mockReset().mockReturnValue({ providerInstances: {} });
   settingsHooks.mutate.mockReset().mockResolvedValue({ _tag: "Success", value: {} });
@@ -174,6 +180,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
     setup();
     await using _screen = await render(dialog());
     await click("Show more");
+    await click("Search registry");
     await click("Use Kilo Code");
     await act(async () =>
       document
@@ -193,11 +200,26 @@ describe("AddProviderInstanceDialog environment routing", () => {
   it("keeps fx and the ACP Registry under Show more", async () => {
     setup();
     await using _screen = await render(dialog());
-    expect(radio("Codex")).toBeDefined();
-    expect(radio("fx")).toBeUndefined();
+    const labels = () =>
+      [...document.querySelectorAll('[role="radio"]')].map((el) => el.textContent?.trim());
+    expect(labels()).toEqual(["Codex", "Antigravity", "Pi", "Local ACP command"]);
     expect(document.body.textContent).not.toContain("Use Kilo Code");
 
     await click("Show more");
+    expect(labels()).toEqual(
+      expect.arrayContaining([
+        "Claude",
+        "Cursor",
+        "Grok",
+        "OpenCode",
+        expect.stringMatching(/^Kiro/),
+        "Muse Code",
+        "fx",
+      ]),
+    );
+    expect(actions.searchRegistry).not.toHaveBeenCalled();
+    await click("Search registry");
+    expect(actions.searchRegistry).toHaveBeenCalledWith(remoteEnvironmentId);
     button("Use Kilo Code");
     await act(async () => radio("fx")!.click());
     await click("Next");
@@ -216,6 +238,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
     settingsHooks.mutate.mockReturnValueOnce(mutation.promise);
     await using _screen = await render(dialog());
     await click("Show more");
+    await click("Search registry");
     await click("Use Kilo Code");
 
     expect(document.body.textContent).toContain("v4.2.0 · binary");
@@ -247,8 +270,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
   it("creates a local command in the selected environment without a sign-in step", async () => {
     setup();
     await using _screen = await render(dialog());
-    await click("Show more");
-    await click("Use local command");
+    await act(async () => radio("Local ACP command")!.click());
     await click("Next");
     expect(document.body.textContent).toContain("Executable is required.");
     expect(settingsHooks.mutate).not.toHaveBeenCalled();
@@ -272,6 +294,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
     await click("Next");
     await type("#add-provider-label", "Deepseek Harness");
     await click("Add instance");
+    expect(actions.searchRegistry).not.toHaveBeenCalled();
 
     expect(settingsHooks.useMutation).toHaveBeenCalledWith(remoteEnvironmentId);
     expect(settingsHooks.mutate).toHaveBeenCalledWith({
@@ -327,6 +350,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
     settingsHooks.mutate.mockReturnValueOnce(mutation.promise);
     await using _screen = await render(dialog());
     await click("Show more");
+    await click("Search registry");
     await click("Use Kilo Code");
 
     await act(async () => input("#add-provider-label").focus());

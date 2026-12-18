@@ -2509,7 +2509,7 @@ it.layer(
         const usageStarted = yield* Deferred.make<void>();
         const releaseUsage = yield* Deferred.make<void>();
         let usageCalls = 0;
-        const makeInstance = (name: string) =>
+        const makeInstance = (name: string, enabled = true) =>
           Effect.gen(function* () {
             const driver = ProviderDriverKind.make("codex");
             const instanceId = ProviderInstanceId.make(name);
@@ -2517,7 +2517,7 @@ it.layer(
               instanceId,
               driver,
               status: "ready",
-              enabled: true,
+              enabled,
               installed: true,
               auth: { status: "authenticated" },
               checkedAt: "2026-06-10T00:00:00.000Z",
@@ -2538,7 +2538,7 @@ it.layer(
                 continuationKey: `codex:instance:${name}`,
               },
               displayName: undefined,
-              enabled: true,
+              enabled,
               snapshot: {
                 resolveMaintenance: (options) =>
                   Ref.update(maintenanceReads, (reads) => [...reads, options?.fresh === true]).pipe(
@@ -2596,7 +2596,8 @@ it.layer(
           });
         const first = yield* makeInstance("codex_first");
         const second = yield* makeInstance("codex_second");
-        const instances = [first.instance, second.instance];
+        const disabled = yield* makeInstance("codex_disabled", false);
+        const instances = [first.instance, second.instance, disabled.instance];
         const layerInstanceRegistry = Layer.succeed(
           ProviderInstanceRegistry.ProviderInstanceRegistry,
           {
@@ -2649,6 +2650,9 @@ it.layer(
           assert.strictEqual(yield* readCachedVersion("codex_second-package"), "1.0.0");
 
           yield* registry.invalidateModelCaches({});
+          assert.strictEqual(yield* Ref.get(disabled.probes), 0);
+          assert.strictEqual(yield* Ref.get(disabled.invalidations), 0);
+          assert.deepStrictEqual(yield* disabled.takeMaintenanceReads, []);
           assert.strictEqual(yield* Ref.get(first.invalidations), 2);
           assert.strictEqual(yield* Ref.get(second.invalidations), 1);
           assert.strictEqual(yield* readCachedVersion("codex_second-package"), "2.0.0");

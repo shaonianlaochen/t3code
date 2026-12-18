@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import type { OtlpEndpointSource } from "@t3tools/contracts";
 import { sweepStalePendingAttachments } from "./attachmentStore.ts";
 import { markNoCopyOnWrite } from "./noCopyOnWrite.ts";
@@ -179,6 +180,41 @@ export const deriveServerPaths = Effect.fn(function* (
     secretsDir: join(stateDir, "secrets"),
   };
 });
+
+const newHomeSettings =
+  JSON.stringify(
+    {
+      providerInstances: { claudeAgent: { driver: "claudeAgent", enabled: false } },
+    },
+    null,
+    2,
+  ) + "\n";
+
+// Older homes may rely on the implicit Claude instance even without a settings file.
+// Seed only a new home, after acquiring server ownership and before opening SQLite.
+export const initializeProviderDefaults = Effect.fn("ServerConfig.initializeProviderDefaults")(
+  function* (paths: ServerDerivedPaths) {
+    if (T3_CONNECT_INCLUDED) return;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    if (
+      (yield* fs.exists(paths.dbPath)) ||
+      (yield* fs.exists(path.join(paths.stateDir, "state.sqlite")))
+    )
+      return;
+    yield* fs
+      .writeFileString(paths.settingsPath, newHomeSettings, {
+        flag: "wx",
+        mode: 0o600,
+      })
+      .pipe(
+        Effect.catchIf(
+          (error) => error.reason._tag === "AlreadyExists",
+          () => Effect.void,
+        ),
+      );
+  },
+);
 
 export const ensureServerDirectories = Effect.fn(function* (derivedPaths: ServerDerivedPaths) {
   const fs = yield* FileSystem.FileSystem;

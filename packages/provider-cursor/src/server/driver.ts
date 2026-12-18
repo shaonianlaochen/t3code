@@ -115,12 +115,14 @@ export const CursorDriver: ProviderDriver<
     const effectiveConfig = { ...config, enabled } satisfies CursorSettings;
     const credentials = yield* CursorCredentialStore.makeCursorCredentialStore(
       instanceId,
-      path.join(
-        host.paths.stateDir,
-        "provider-auth",
-        encodeURIComponent(instanceId),
-        "cursor.json",
-      ),
+      enabled
+        ? path.join(
+            host.paths.stateDir,
+            "provider-auth",
+            encodeURIComponent(instanceId),
+            "cursor.json",
+          )
+        : undefined,
     ).pipe(
       Effect.mapError(
         (cause) =>

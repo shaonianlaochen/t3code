@@ -144,6 +144,27 @@ const enrichedSnapshotSecond: ServerProvider = {
 };
 
 describe("makeManagedServerProvider", () => {
+  it.effect("keeps a disabled instance passive on startup and manual refresh", () =>
+    Effect.gen(function* () {
+      const disabled = { ...initialSnapshot, enabled: false, status: "disabled" } as const;
+      const checks = yield* Ref.make(0);
+      const record = Ref.update(checks, (n) => n + 1);
+      const provider = yield* makeManagedServerProvider<TestSettings>({
+        resolveMaintenance: () => record.pipe(Effect.as(maintenanceCapabilities)),
+        getSettings: Effect.succeed({ enabled: false }),
+        streamSettings: Stream.empty,
+        haveSettingsChanged: () => false,
+        initialSnapshot: () => Effect.succeed(disabled),
+        checkProvider: record.pipe(Effect.as(disabled)),
+        invalidateUsageCache: record,
+      });
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* provider.refresh, disabled);
+      yield* provider.refreshUsage!;
+      assert.strictEqual(yield* Ref.get(checks), 0);
+    }).pipe(Effect.scoped, Effect.provide(layerAlwaysRunTest)),
+  );
+
   it.effect("invalidates cached usage and queues one refresh behind an in-flight refresh", () =>
     Effect.scoped(
       Effect.gen(function* () {

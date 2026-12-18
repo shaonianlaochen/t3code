@@ -32,7 +32,7 @@ import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_LAUNCHER_PROTOCOL,
 } from "../cloud/serviceProtocol.ts";
-import { deriveServerPaths } from "../config.ts";
+import { deriveServerPaths, initializeProviderDefaults } from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { acquireServerOwnership } from "../serverOwnership.ts";
 import { resolveServerConfig } from "./config.ts";
@@ -57,6 +57,7 @@ const minimalDesktopFlags = (baseDir: string) => ({
 });
 
 const encodeDesktopBootstrap = Schema.encodeEffect(Schema.fromJsonString(DesktopBackendBootstrap));
+const decodeUnknownJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 const encodeUnknownJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const makeDesktopBootstrap = (
@@ -623,6 +624,34 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         otlpMetricsSource: "bootstrap",
         otlpLogsSource: "bootstrap",
       });
+    }),
+  );
+
+  it.effect("only puts Claude on demand for a new server home", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-provider-defaults-" });
+      for (const existing of ["state.sqlite", "statev2.sqlite", "settings.json", undefined]) {
+        const paths = yield* deriveExplicitServerPaths(
+          path.join(root, existing ?? "new"),
+          undefined,
+        );
+        yield* fs.makeDirectory(paths.stateDir, { recursive: true });
+        const saved =
+          '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true}}}';
+        if (existing) yield* fs.writeFileString(path.join(paths.stateDir, existing), saved);
+        yield* initializeProviderDefaults(paths);
+        if (existing === "settings.json") {
+          expect(yield* fs.readFileString(paths.settingsPath)).toBe(saved);
+        } else if (existing) {
+          expect(yield* fs.exists(paths.settingsPath)).toBe(false);
+        } else {
+          expect(yield* decodeUnknownJson(yield* fs.readFileString(paths.settingsPath))).toEqual({
+            providerInstances: { claudeAgent: { driver: "claudeAgent", enabled: false } },
+          });
+        }
+      }
     }),
   );
 

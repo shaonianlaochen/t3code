@@ -74,6 +74,7 @@ const DRIVER_OPTIONS = providerClients.definitions.filter(
   (option) => option.driverKind !== ACP_REGISTRY_DRIVER_KIND,
 );
 const FEATURED_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured !== false);
+const ACP_OPTION = providerClients.get(ACP_REGISTRY_DRIVER_KIND)!;
 const MORE_DRIVER_OPTIONS = DRIVER_OPTIONS.filter((option) => option.featured === false);
 const EMPTY_CONFIG_DRAFT: Record<string, unknown> = {};
 function validateInstanceId(
@@ -100,7 +101,7 @@ function ProviderOptionGrid({
   ...labelProps
 }: {
   readonly options: ReadonlyArray<ProviderClientDefinition>;
-  readonly value: ProviderDriverKind;
+  readonly value: ProviderDriverKind | null;
   readonly disabled: boolean;
   readonly onValueChange: (value: string) => void;
   readonly "aria-label"?: string;
@@ -181,6 +182,7 @@ export function AddProviderInstanceDialog({
     isManagedDriverAllowed(managedPolicy, option.driverKind),
   );
   const acpRegistryAllowed = isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND);
+  const [registryRequested, setRegistryRequested] = useState(initialShowMoreProviders);
   const [driver, setDriver] = useState<ProviderDriverKind>(
     () =>
       (featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
@@ -211,11 +213,15 @@ export function AddProviderInstanceDialog({
   const driverOption = providerClients.get(driver) ?? DEFAULT_DRIVER_OPTION;
   const isAcpRegistry = driver === ACP_REGISTRY_DRIVER_KIND;
   const showRegistrySearch =
+    open &&
+    canManageProviders &&
+    acpRegistryAllowed &&
+    showMoreProviders &&
+    registryRequested &&
     !createdInstanceId &&
     !addingChatGptAccount &&
     wizardStep === 0 &&
     !(isAcpRegistry && isManualAcpConfiguration);
-  // Searches while Show more is closed, so the fold opens on results.
   const registry = useAcpRegistrySearch(environmentId, showRegistrySearch);
   const isPreparingRegistryAgent = registry.preparingId !== null;
   const defaultIdentity: ProviderIdentityDraft = {
@@ -273,6 +279,7 @@ export function AddProviderInstanceDialog({
     });
   };
   const selectDriver = (value: string) => {
+    setRegistryRequested(false);
     setDriver(ProviderDriverKind.make(value));
     setIsManualAcpConfiguration(false);
     setHasAttemptedSubmit(false);
@@ -362,6 +369,8 @@ export function AddProviderInstanceDialog({
   };
 
   const handleLocalAcpConfiguration = () => {
+    setRegistryRequested(false);
+    setShowMoreProviders(false);
     setDriver(ACP_REGISTRY_DRIVER_KIND);
     setSelectedAcp(null);
     setIsManualAcpConfiguration(true);
@@ -383,7 +392,11 @@ export function AddProviderInstanceDialog({
   const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
 
   const handleSave = async () => {
-    if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+    if (
+      !readEnvironmentScope(environmentId, AuthProvidersManageScope) ||
+      !isManagedDriverAllowed(managedPolicy, driver)
+    )
+      return;
     if (isSaving || createdInstanceId) return;
     setHasAttemptedSubmit(true);
     if (instanceIdError !== null || (isAcpRegistry && acpSelectionError !== null)) return;
@@ -506,14 +519,69 @@ export function AddProviderInstanceDialog({
                   {gt("Provider", { $context: "wizard step" })}
                 </div>
                 <ProviderOptionGrid
-                  options={featuredDriverOptions}
-                  value={driver}
+                  options={
+                    acpRegistryAllowed
+                      ? [
+                          ...featuredDriverOptions,
+                          { ...ACP_OPTION, label: gt("Local ACP command") },
+                        ]
+                      : featuredDriverOptions
+                  }
+                  value={isAcpRegistry && !isLocalAcp ? null : driver}
                   disabled={isPreparingRegistryAgent}
-                  onValueChange={selectDriver}
+                  onValueChange={(value) => {
+                    if (value === ACP_REGISTRY_DRIVER_KIND) handleLocalAcpConfiguration();
+                    else selectDriver(value);
+                  }}
                   aria-labelledby="add-instance-driver-label"
                 />
                 <MultipleAccountsNote environmentId={environmentId} driver={driver} />
               </div>
+
+              {wizardStep === 0 &&
+              acpRegistryAllowed &&
+              isAcpRegistry &&
+              isManualAcpConfiguration ? (
+                <div className="grid gap-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-medium text-foreground">
+                        {isLocalAcp ? gt("Local ACP command") : gt("Enter manually")}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {isLocalAcp
+                          ? gt("Run an installed ACP executable on {environment}.", {
+                              environment: environmentLabel,
+                            })
+                          : gt(
+                              "Enter an official registry ID and any local executable or auth override.",
+                            )}
+                      </p>
+                    </div>
+                  </div>
+                  <SettingsGroup variant="plain">
+                    <ProviderSettingsForm
+                      definition={driverOption}
+                      value={configDraft}
+                      idPrefix="add-provider-acpRegistry-manual"
+                      variant="settings"
+                      onChange={setConfigDraft}
+                      environmentId={environmentId}
+                    />
+                    {isLocalAcp ? (
+                      <ProviderEnvironmentSection
+                        environment={localEnvironment}
+                        onChange={setLocalEnvironment}
+                        secretSources={secretSources}
+                        environmentId={environmentId}
+                      />
+                    ) : null}
+                  </SettingsGroup>
+                  {hasAttemptedSubmit && acpSelectionError ? (
+                    <p className="text-2xs text-destructive">{acpSelectionError}</p>
+                  ) : null}
+                </div>
+              ) : null}
 
               {wizardStep === 0 && (moreDriverOptions.length > 0 || acpRegistryAllowed) ? (
                 <Collapsible open={showMoreProviders} onOpenChange={setShowMoreProviders}>
@@ -545,56 +613,19 @@ export function AddProviderInstanceDialog({
                           <div aria-hidden className="flex-1 border-t border-border/70" />
                         </div>
                       )}
-                      {!acpRegistryAllowed ? null : isAcpRegistry && isManualAcpConfiguration ? (
-                        <div className="grid gap-4">
-                          <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <h3 className="text-sm font-medium text-foreground">
-                                {isLocalAcp ? gt("Local ACP command") : gt("Enter manually")}
-                              </h3>
-                              <p className="mt-0.5 text-xs text-muted-foreground">
-                                {isLocalAcp
-                                  ? gt("Run an installed ACP executable on {environment}.", {
-                                      environment: environmentLabel,
-                                    })
-                                  : gt(
-                                      "Enter an official registry ID and any local executable or auth override.",
-                                    )}
-                              </p>
-                            </div>
-                            <Button
-                              onClick={() => {
-                                setIsManualAcpConfiguration(false);
-                                setHasAttemptedSubmit(false);
-                              }}
-                              size="xs"
-                              variant="ghost"
-                            >
-                              <T>Search registry</T>
-                            </Button>
-                          </div>
-                          <SettingsGroup variant="plain">
-                            <ProviderSettingsForm
-                              definition={driverOption}
-                              value={configDraft}
-                              idPrefix="add-provider-acpRegistry-manual"
-                              variant="settings"
-                              onChange={setConfigDraft}
-                              environmentId={environmentId}
-                            />
-                            {isLocalAcp ? (
-                              <ProviderEnvironmentSection
-                                environment={localEnvironment}
-                                onChange={setLocalEnvironment}
-                                secretSources={secretSources}
-                                environmentId={environmentId}
-                              />
-                            ) : null}
-                          </SettingsGroup>
-                          {isAcpRegistry && hasAttemptedSubmit && acpSelectionError ? (
-                            <p className="text-2xs text-destructive">{acpSelectionError}</p>
-                          ) : null}
-                        </div>
+                      {!acpRegistryAllowed ? null : !showRegistrySearch ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!canManageProviders}
+                          onClick={() => {
+                            setRegistryRequested(true);
+                            setIsManualAcpConfiguration(false);
+                            setHasAttemptedSubmit(false);
+                          }}
+                        >
+                          <T>Search registry</T>
+                        </Button>
                       ) : (
                         <>
                           <AcpRegistrySearchStep

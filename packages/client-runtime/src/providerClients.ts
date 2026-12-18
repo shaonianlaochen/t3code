@@ -38,14 +38,15 @@ export const providerClients = makeProviderClientRegistry([
   {
     driverKind: ProviderDriverKind.make("claudeAgent"),
     label: "Claude",
+    featured: false,
     modelFamilies: ["Claude "],
     acpRegistryAgentIds: ["claude-acp"],
     settingsSchema: ClaudeSettings,
   },
-  cursorClient,
-  grokClient,
+  { ...cursorClient, featured: false },
+  { ...grokClient, featured: false },
   fxClient,
-  openCodeClient,
+  { ...openCodeClient, featured: false },
   {
     driverKind: ProviderDriverKind.make("antigravity"),
     label: "Antigravity",
@@ -54,7 +55,7 @@ export const providerClients = makeProviderClientRegistry([
     settingsSchema: AntigravitySettings,
   },
   kiroClient,
-  museClient,
+  { ...museClient, featured: false },
   piClient,
   acpRegistryClient,
 ]);
