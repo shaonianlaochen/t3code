@@ -769,6 +769,7 @@ export const layer = Layer.effect(
         .pipe(Effect.map((current) => current === instance));
 
     const refreshOneSource = Effect.fn("refreshOneSource")(function* (instance: ProviderInstance) {
+      if (!instance.enabled) return yield* Ref.get(providersRef);
       const providerSource = buildSnapshotSource(instance);
       // Enrichment can publish a newer snapshot before refresh returns its pre-enrichment probe.
       const probe = yield* providerSource.refresh.pipe(
@@ -1407,7 +1408,9 @@ export const layer = Layer.effect(
       const instances = yield* instanceRegistry.listInstances;
       yield* Effect.forEach(
         instances.filter(
-          (instance) => input.instanceId === undefined || input.instanceId === instance.instanceId,
+          (instance) =>
+            instance.enabled &&
+            (input.instanceId === undefined || input.instanceId === instance.instanceId),
         ),
         (instance) =>
           Effect.gen(function* () {

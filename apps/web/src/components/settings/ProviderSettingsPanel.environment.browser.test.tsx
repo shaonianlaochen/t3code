@@ -542,6 +542,29 @@ describe("EnvironmentProviderSettings instance removal", () => {
     );
   });
 
+  it("keeps disabled Claude idle when resetting its launch settings", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("claudeAgent");
+    const driver = ProviderDriverKind.make("claudeAgent");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [instanceId]: { driver, enabled: false, config: { binaryPath: "/opt/claude" } },
+      },
+    };
+    await setProviders([{ ...provider(), instanceId, driver, enabled: false }]);
+    await using _screen = await render(panel({ targetInstanceId: instanceId }));
+    state.confirm.mockResolvedValue(true);
+    await userEvent.click(page.getByRole("button", { name: /^Reset .* provider settings/ }));
+    await vi.waitFor(() =>
+      expect(state.mutateProviderInstance).toHaveBeenCalledWith({
+        operation: "upsert",
+        instanceId,
+        instance: { driver, enabled: false },
+      }),
+    );
+  });
+
   it("warns that resetting an enabled default-off provider turns it off", async () => {
     await setup();
     const antigravityId = ProviderInstanceId.make("antigravity");

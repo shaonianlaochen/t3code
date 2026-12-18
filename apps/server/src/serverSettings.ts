@@ -1095,7 +1095,23 @@ const make = Effect.gen(function* () {
     function* (settings: ServerSettings): Effect.fn.Return<ServerSettings, ServerSettingsError> {
       const storedSecrets = new Map<string, string>();
       const pending = new Map<string, SettingsSecret>();
-      mapSettingsSecrets(settings, (secret) => {
+      // Match registry hydration. A project can enable an otherwise idle instance.
+      const effective = toEffective(settings);
+      const activeInstances = Object.fromEntries(
+        Object.entries(settings.providerInstances).filter(([id]) => {
+          const instanceId = id as ProviderInstanceId;
+          const instance = effective.providerInstances[instanceId];
+          return (
+            instance !== undefined &&
+            managedProviders.isDriverAllowed(instance.driver) &&
+            (resolveProviderInstanceEnabled(instance) ||
+              Object.values(effective.projectSettingsOverrides).some(
+                (project) => project?.providerInstances?.[instanceId]?.enabled === true,
+              ))
+          );
+        }),
+      );
+      mapSettingsSecrets({ ...settings, providerInstances: activeInstances }, (secret) => {
         if (secret.sensitive && secret.redacted) pending.set(secret.secretName, secret);
         return secret;
       });
@@ -1129,13 +1145,11 @@ const make = Effect.gen(function* () {
         if (Option.isSome(value)) mcpSecrets.set(secretName, textDecoder.decode(value.value));
       }
       return materializeMcpServerSecrets(
-        mapSettingsSecrets(settings, (secret) => ({
-          value:
-            secret.sensitive && secret.redacted
-              ? (storedSecrets.get(secret.secretName) ?? "")
-              : secret.value,
-          redacted: secret.sensitive && secret.kind === "environment" && secret.redacted,
-        })),
+        mapSettingsSecrets(settings, (secret) => {
+          if (!secret.sensitive || !secret.redacted) return secret;
+          const value = storedSecrets.get(secret.secretName);
+          return value === undefined ? secret : { value, redacted: secret.kind === "environment" };
+        }),
         mcpSecrets,
       );
     },

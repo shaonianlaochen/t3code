@@ -322,14 +322,17 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
       providers.filter(
         (candidate) => candidate.instanceId !== instanceId && candidate.driver === provider,
       ),
-      (candidate) =>
-        providerRegistry
+      (candidate) => {
+        // Keep the update lock if this instance is enabled mid-update without probing its CLI.
+        if (!candidate.enabled) return Effect.succeed([candidate.instanceId]);
+        return providerRegistry
           .getProviderMaintenanceCapabilitiesForInstance(candidate.instanceId, candidate.driver)
           .pipe(
             Effect.map((capabilities) =>
               capabilities.update?.lockKey === lockKey ? [candidate.instanceId] : [],
             ),
-          ),
+          );
+      },
       { concurrency: "unbounded" },
     );
     return [instanceId, ...shared.flat()];
