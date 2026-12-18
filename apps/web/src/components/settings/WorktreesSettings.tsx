@@ -1,3 +1,4 @@
+import { WorktreeInventorySection } from "./WorktreeInventorySection";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 
@@ -64,6 +65,7 @@ export function WorktreesSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <WorktreeInventorySection />
       <SettingsSection
         id="worktree-creation"
         title={gt("Creation", { $context: "settings section about creating worktrees" })}

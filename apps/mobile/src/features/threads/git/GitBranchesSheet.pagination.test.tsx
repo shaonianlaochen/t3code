@@ -19,6 +19,7 @@ const harness = vi.hoisted(() => ({
   holds: (_input: VcsListRefsInput): boolean => false,
 }));
 
+vi.mock("./WorktreeInventorySection", () => ({ WorktreeInventorySection: () => null }));
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: () => {},
   useNavigation: () => ({ goBack: () => {}, isFocused: () => true }),

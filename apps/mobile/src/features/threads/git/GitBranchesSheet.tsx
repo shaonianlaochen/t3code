@@ -1,3 +1,4 @@
+import { WorktreeInventorySection } from "./WorktreeInventorySection";
 import { sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
@@ -26,7 +27,7 @@ type GitBranchesSheetProps = StaticScreenProps<{
 export function GitBranchesSheet(_props: GitBranchesSheetProps) {
   const gt = useGT();
   const navigation = useNavigation();
-  const { selectedThread } = useThreadSelection();
+  const { selectedThread, selectedThreadProject } = useThreadSelection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
   useRefreshBranchesOnFocus(selectedThread?.environmentId, selectedThreadCwd);
   const gitState = useSelectedThreadGitState();
@@ -75,6 +76,12 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
   }
   const disabledExistingBranches = new Set(disabledExistingBranchNames);
 
+  const repositories = selectedThreadProject
+    ? [
+        selectedThreadProject.workspaceRoot,
+        ...(selectedThreadProject.trackedFolders ?? []).map((folder) => folder.path),
+      ]
+    : [];
   return (
     <FitSheet
       header={
@@ -83,6 +90,18 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
+      {selectedThread?.projectId && (
+        <WorktreeInventorySection
+          key={JSON.stringify([
+            selectedThread.environmentId,
+            selectedThread.projectId,
+            repositories,
+          ])}
+          repositories={repositories}
+          environmentId={selectedThread.environmentId}
+          projectId={selectedThread.projectId}
+        />
+      )}
       <FormSection title={gt("New branch")}>
         <FormField
           value={newBranchName}

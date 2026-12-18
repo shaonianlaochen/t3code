@@ -27,6 +27,10 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 
 // Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/distribution", async (original) => ({
+  ...(await original<typeof import("@t3tools/shared/distribution")>()),
+  trustedUpdates: true,
+}));
 vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 const layerServerEnvironment = (baseDir: string) =>
@@ -123,6 +127,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         );
         expect(descriptor.capabilities).toMatchObject({
           settledWorktreeCleanup: true,
+          worktreeInventory: true,
           storageCleanupRun: true,
           projectWorktreeCleanup: true,
           worktreesDirectory: true,

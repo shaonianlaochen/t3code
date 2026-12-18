@@ -1,6 +1,10 @@
 import { useMessages } from "gt-react";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
-import { AuthEnvironmentMaintainScope } from "@t3tools/contracts";
+import {
+  AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
+  AuthOrchestrationReadScope,
+} from "@t3tools/contracts";
 
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -10,7 +14,7 @@ import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
+import { useEnvironmentScope, useEnvironmentsWithScope } from "~/state/session";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
 import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
 import {
@@ -23,6 +27,23 @@ export function useHasSecretProvidersEnvironment() {
   const { environments } = useEnvironments();
   return environments.some((environment) =>
     hasFeatureFlag(environment.serverConfig, "secretProviders"),
+  );
+}
+
+export function useWorktreeInventoryEnvironments() {
+  const { environments } = useEnvironments();
+  const files = useEnvironmentsWithScope(environments, AuthFilesystemReadScope);
+  const threads = useEnvironmentsWithScope(environments, AuthOrchestrationReadScope);
+  return new Set(
+    environments
+      .filter(
+        (env) =>
+          env.connection.phase === "connected" &&
+          env.serverConfig?.environment.capabilities.worktreeInventory &&
+          files.has(env.environmentId) &&
+          threads.has(env.environmentId),
+      )
+      .map((env) => env.environmentId),
   );
 }
 
@@ -88,6 +109,7 @@ export function useAvailableSettingsSearchItems() {
     hasThreadAutoSettlement,
     managedTunnelActive,
     hasPeerLinkHost,
+    hasWorktreeInventoryEnvironment: useWorktreeInventoryEnvironments().size > 0,
     hasFastWorktreeCheckoutEnvironment,
     hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,

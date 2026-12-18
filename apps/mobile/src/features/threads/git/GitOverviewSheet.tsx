@@ -47,6 +47,7 @@ import { useSelectedThreadGitState } from "../../../state/use-selected-thread-gi
 import { useSelectedThreadWorktree } from "../../../state/use-selected-thread-worktree";
 import { vcsEnvironment } from "../../../state/vcs";
 import { menuItemIconName, statusSummary } from "./gitSheetComponents";
+import { WorktreeInventorySection } from "./WorktreeInventorySection";
 import { ThreadRepositoryRows } from "./ThreadRepositoryRows";
 import {
   LinkedPullRequestRow,
@@ -398,6 +399,19 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
           onOpen={openRepository}
         />
       ) : null}
+
+      {trackedRepositoryCount > 0 && selectedThreadProject && (
+        <WorktreeInventorySection
+          key={JSON.stringify([
+            environmentId,
+            selectedThreadProject.id,
+            selectedThreadProject.trackedFolders,
+          ])}
+          environmentId={environmentId}
+          projectId={selectedThreadProject.id}
+          repositories={(selectedThreadProject.trackedFolders ?? []).map((folder) => folder.path)}
+        />
+      )}
 
       {repository === undefined || isPinnedRepository ? (
         <ListSection>
