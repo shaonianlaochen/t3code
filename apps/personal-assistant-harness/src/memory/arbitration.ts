@@ -41,7 +41,9 @@ export function adjudicate(
       ? matching(x.previous).filter((c) => c.state === "active")
       : matches;
   const historical =
-    x.previous && x.replaces && !x.review && !versions.length ? x.previous : undefined;
+    x.previous && x.temporal && x.replaces && !x.review && !versions.length
+      ? x.previous
+      : undefined;
   if ((prior || x.previous) && !targets.length && !historical) return "unknown_target";
   if (!manual && x.replaces && !many && rows.length && !rows.some((c) => c.state === "active"))
     return "disputed_target";

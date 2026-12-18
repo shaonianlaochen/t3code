@@ -115,8 +115,17 @@ export function validateAnalysis(
   if (!user.includes("我") || /[？?“”「」]/u.test(user)) return [];
   if (act === "correct" && previous)
     return [{ kind, slot, excerpt: value, value: normalize(value), previous, review: true }];
-  if (act === "deny")
-    return [{ kind, slot, excerpt: value, value: normalize(value), denial: true }];
+  // A model-only attribution must not establish a durable withdrawal.
+  // Require a unique, locally attributable clause even in a longer turn.
+  if (act === "deny") {
+    const matches = user.split(/[，,。；;！!]/u).filter((clause) => clause.includes(value));
+    if (matches.length !== 1) return "invalid";
+    const clause = matches[0]!.trim();
+    const [denial] = extract(clause);
+    if (!denial?.denial || denial.slot !== slot || denial.value !== normalize(value))
+      return "invalid";
+    return [{ ...denial, excerpt: clause }];
+  }
   // Verbatim grounding alone cannot prove attribution. Require owner confirmation.
   if (unsafe.test(user) || /[不没否疑或若]/.test(user)) return [];
   return [{ kind, slot, excerpt: value, value: normalize(value), review: true }];

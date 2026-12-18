@@ -62,7 +62,7 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
   );
   const sql = Context.get(context, SqlClient.SqlClient);
   const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
-  if (!version || version.user_version < 0 || version.user_version > 5)
+  if (!version || version.user_version < 0 || version.user_version > 6)
     return yield* Effect.fail("unsupported_database_version");
   const [mode] = yield* sql<{ journal_mode: string }>`PRAGMA journal_mode=WAL`;
   if (mode?.journal_mode !== "wal") return yield* Effect.fail("wal_unavailable");
@@ -127,7 +127,15 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
           AND e.basis_start IS NOT NULL AND t.error IS NULL
           AND instr(substr(t.assistant_text,instr(t.assistant_text,e.basis)+1),e.basis)>0`;
       }
-      yield* sql`PRAGMA user_version=5`;
+      if (version.user_version < 6) {
+        const fields = yield* sql<{ name: string }>`PRAGMA table_info(claims)`;
+        if (!fields.some((c) => c.name === "isolation"))
+          yield* sql`ALTER TABLE claims ADD COLUMN isolation TEXT`;
+        const cols = yield* sql<{ name: string }>`PRAGMA table_info(revisions)`;
+        if (!cols.some((c) => c.name === "support"))
+          yield* sql`ALTER TABLE revisions ADD COLUMN support TEXT CHECK(support IS NULL OR json_valid(support))`;
+      }
+      yield* sql`PRAGMA user_version=6`;
       yield* sql`UPDATE turns SET state='interrupted',error='outcome_unknown' WHERE state='pending'`;
     }),
   );

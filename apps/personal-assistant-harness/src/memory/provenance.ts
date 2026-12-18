@@ -24,7 +24,7 @@ export function bindEvidence(x: Candidate, user: string, assistant: string) {
   return spans.map(({ text, start }) => {
     const value = normalize(text);
     return {
-      item: { ...x, value, slot: canonical(field, value) },
+      item: { ...x, part: true, value, slot: canonical(field, value) },
       quote: text,
       start: at + start,
       basisStart,

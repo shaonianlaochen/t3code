@@ -6,10 +6,12 @@ export interface Candidate {
   replaces?: boolean;
   denial?: boolean;
   previous?: string;
+  temporal?: boolean;
   review?: boolean;
   basis?: string;
   excerpt?: string;
   literal?: string;
+  part?: boolean;
 }
 const beverage = "饮品";
 export const unsafe =
@@ -50,6 +52,7 @@ export function extract(raw: string): Candidate[] {
         slot: beverage,
         value: transition[2]!,
         previous: transition[1]!,
+        temporal: true,
         replaces: true,
       },
     ];

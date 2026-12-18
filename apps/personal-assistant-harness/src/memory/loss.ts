@@ -6,6 +6,7 @@ import {
   identity,
   lineage,
   spellings,
+  withdrawalKeys,
   type Aliases,
 } from "./identity.ts";
 
@@ -29,7 +30,9 @@ export interface Dependency {
 type Key = Pick<Claim, "kind" | "slot" | "value">;
 type Tag = (key: string) => string;
 export function references(c: Key, aliases: Aliases) {
+  if (c.kind === "style") return [factKey(c)];
   return [
+    ...withdrawalKeys(c.slot, c.value, aliases),
     factKey(c),
     c.slot,
     ...aliases(identity(c.slot, c.value)),
@@ -46,6 +49,7 @@ export function projectLoss(
   rows: readonly Claim[],
   evidence: readonly Citation[],
   deps: readonly Dependency[],
+  approvals: ReadonlyMap<string, ReadonlySet<string>>,
   stale: ReadonlySet<string>,
   rejected: ReadonlySet<string>,
   aliases: Aliases,
@@ -69,14 +73,16 @@ export function projectLoss(
   const legacy = Map.groupBy(deps, (d) => d.claim);
   const partial = new Set<string>();
   const changed = new Set<string>();
+  const revoked = new Set<string>();
   // A proposal can itself have supplied the context for later feedback.
   let again = true;
   while (again) {
     again = false;
     for (const c of rows) {
-      if (removed.has(c.id) || c.origin !== "feedback") continue;
+      if (removed.has(c.id) || (c.origin !== "feedback" && !rejected.size)) continue;
       const sources = byClaim.get(c.id) ?? [];
       const lost = sources.filter((e) => {
+        if (c.origin !== "feedback") return rejected.has(tag(fingerprint(e)));
         const refs = e.ref_tags?.split(",") ?? legacy.get(c.id)?.map((d) => d.tag) ?? [];
         return (
           rejected.has(tag(fingerprint(e))) ||
@@ -87,11 +93,24 @@ export function projectLoss(
           containsTerm(e.basis ?? "", terms)
         );
       });
+      if (c.origin !== "feedback" && !lost.length) continue;
       const all =
-        lost.length === sources.length || mentions(c.value) || containsTerm(c.value, terms);
+        lost.length === sources.length ||
+        (c.origin === "feedback" && (mentions(c.value) || containsTerm(c.value, terms)));
       if (!lost.length && !all) continue;
       if (all) removed.add(c.id);
       for (const e of all ? sources : lost) partial.add(tag(fingerprint(e)));
+      if (c.origin !== "feedback" && !all) continue;
+      const support = approvals.get(c.id);
+      if (
+        !all &&
+        support?.size &&
+        [...support].every((hash) =>
+          sources.some((e) => tag(fingerprint(e)) === hash && !partial.has(hash)),
+        )
+      )
+        continue;
+      revoked.add(c.id);
       const key = tag(factKey(c));
       if (!tainted.has(key)) {
         again = true;
@@ -100,5 +119,5 @@ export function projectLoss(
       changed.add(key);
     }
   }
-  return { keys, removed, partial, terms, changed };
+  return { keys, removed, partial, terms, changed, revoked };
 }

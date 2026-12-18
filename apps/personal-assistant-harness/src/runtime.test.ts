@@ -304,14 +304,14 @@ effectIt.layer(NodeServices.layer)("M1 runtime", (it) => {
       const dir = yield* fixture;
       const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
       try {
-        db.exec("PRAGMA user_version=6");
+        db.exec("PRAGMA user_version=7");
       } finally {
         db.close();
       }
       expect(yield* Effect.flip(start(dir))).toBe("unsupported_database_version");
       const check = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3", { readOnly: true });
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(7);
         expect(check.prepare("SELECT name FROM sqlite_master").all()).toEqual([]);
       } finally {
         check.close();
@@ -2214,6 +2214,154 @@ effectIt.layer(NodeServices.layer)("M2 durable source selection", (it) => {
       expect(withdrawals).toEqual([""]);
       expect((yield* c.call(memories)).data).toMatchObject([{ value: "拼图", state: "disputed" }]);
       expect((yield* c.call(base + "search", query("拼图"))).data).toEqual([]);
+    }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 ordered evidence", (it) => {
+  it.effect(
+    "persists a value-scoped withdrawal before its first assertion without reserving future turns",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture,
+          dest = yield* fixture,
+          fs = yield* FileSystem.FileSystem;
+        const client = yield* start(dir, { config: mock });
+        const c = yield* client.create();
+        yield* client.send(c, "我现在喝豆奶");
+        yield* client.call(base + "dream", {});
+        const old = (yield* client.call(base + "backups", {})).data as Item;
+        yield* client.send(c, "我不再喝米汤了");
+        yield* client.send(c, "我不喜欢剪影了");
+        yield* client.call(base + "dream", {});
+        const snap = (yield* client.call(base + "backups", {})).data as {
+          head: string;
+          watermark: number;
+        };
+        expect(snap.watermark).toBe(2);
+        yield* client.close;
+        yield* fs.copy(dir + "/memory-vault", dest + "/memory-vault");
+        const fresh = yield* start(dest, { config: mock });
+        expect(
+          (yield* fresh.call(base + "restores", { id: old.id, head: snap.head, confirm: true }))
+            .status,
+        ).toBe(200);
+        const reopened = yield* start(dir, { config: mock });
+        for (const app of [fresh, reopened]) {
+          yield* app.send(yield* app.create(), "我喜欢剪影");
+          yield* app.call(base + "dream", {});
+          expect((yield* app.call(memories)).data).toMatchObject([
+            { value: "豆奶", state: "active" },
+            { value: "剪影", state: "active" },
+          ]);
+        }
+      }),
+  );
+  it.effect("keeps an unrelated sibling on a late response and permits a fresh assertion", () =>
+    Effect.gen(function* () {
+      const ready = Promise.withResolvers<void>(),
+        release = Promise.withResolvers<void>();
+      const c = yield* start(yield* fixture, {
+        config: analysisConfig,
+        fetch: async (url, init) => {
+          const body = await new Request(url, init).json();
+          if (!body.text) {
+            if (body.input.at(-1).content === "我喜欢盆景和围棋") {
+              ready.resolve();
+              await release.promise;
+            }
+            return Response.json(completion);
+          }
+          const { user } = JSON.parse(body.input[0].content);
+          if (user === "我不喜欢盆景了")
+            return structured({
+              act: "deny",
+              subject: "user",
+              quote: user,
+              value: "盆景",
+              field: "喜好",
+              previous: "",
+              assistant_span: "",
+            });
+          return (await fixtureAnalysis(url, init))!;
+        },
+      });
+      const first = yield* Effect.forkChild(c.send(yield* c.create(), "我喜欢盆景和围棋"));
+      yield* Effect.promise(() => ready.promise);
+      try {
+        yield* c.send(yield* c.create(), "我不喜欢盆景了");
+        yield* c.call(base + "dream", {});
+      } finally {
+        release.resolve();
+      }
+      yield* Fiber.join(first);
+      yield* c.call(base + "dream", {});
+      expect((yield* c.call(memories)).data).toMatchObject([{ value: "围棋", state: "active" }]);
+      yield* c.send(yield* c.create(), "我喜欢盆景");
+      yield* c.call(base + "dream", {});
+      expect((yield* c.call(base + "search", query("盆景"))).data).toMatchObject([
+        { value: "盆景" },
+      ]);
+    }),
+  );
+  it.effect(
+    "freezes approval support without tainting an independent dependent after later feedback is lost",
+    () =>
+      Effect.gen(function* () {
+        const c = yield* start(yield* fixture, { config: mock });
+        const approve = Effect.fn(function* (value: string) {
+          yield* c.call(base + "dream", {});
+          const p = ((yield* c.call(base + "revisions")).data as Item[]).find(
+            (x) => x.value === value,
+          )!;
+          expect((yield* c.call(base + "revisions/" + p.id + "/approve", {})).status).toBe(200);
+        });
+        const city = yield* c.create();
+        yield* c.send(city, "我住在漳州");
+        for (const t of ["我喜欢你用比喻回答", "请继续用比喻回答"])
+          yield* c.send(yield* c.create(), t);
+        yield* approve("比喻");
+        for (const t of ["我喜欢和你聊编钟", "我们可以多聊编钟"])
+          yield* c.send(yield* c.create(), t);
+        yield* approve("编钟");
+        const revisions = (yield* c.call(base + "revisions")).data as { support: string | null }[];
+        expect(revisions[1]?.support?.match(/[0-9a-f]{64}/g)).toHaveLength(2);
+        yield* c.send(city, "请继续用比喻回答");
+        yield* c.call(base + "dream", {});
+        expect((yield* c.call(base + "revisions")).data).toEqual(revisions);
+        const [place, style] = (yield* c.call(memories)).data as Item[];
+        expect((yield* c.call(memories + "/" + style!.id + "/sources")).data).toHaveLength(3);
+        yield* c.call(memories + "/" + place!.id, undefined, {}, undefined, "DELETE");
+        expect((yield* c.call(memories + "/" + style!.id + "/sources")).data).toHaveLength(2);
+        expect((yield* c.call(base + "revisions")).data).toEqual(revisions);
+        expect((yield* c.call(memories)).data).toMatchObject([
+          { value: "比喻", state: "approved" },
+          { value: "编钟", state: "approved" },
+        ]);
+      }),
+  );
+  it.effect("requires independent attribution for model-suggested withdrawals", () =>
+    Effect.gen(function* () {
+      const c = yield* start(yield* fixture, {
+        config: analysisConfig,
+        fetch: async (url, init) => {
+          const body = await new Request(url, init).json();
+          if (!body.text) return Response.json(completion);
+          const { user } = JSON.parse(body.input[0].content);
+          return structured({
+            act: user.startsWith("我喜欢") ? "assert" : "deny",
+            subject: "user",
+            field: "喜好",
+            value: "刺绣",
+            quote: user,
+            previous: "",
+            assistant_span: "",
+          });
+        },
+      });
+      for (const t of ["我喜欢刺绣", "我的同事不喜欢刺绣"]) yield* c.send(yield* c.create(), t);
+      yield* c.call(base + "dream", {});
+      expect((yield* c.call(memories)).data).toMatchObject([{ value: "刺绣", state: "active" }]);
     }),
   );
 });

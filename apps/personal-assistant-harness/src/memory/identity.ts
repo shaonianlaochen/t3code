@@ -67,6 +67,16 @@ export function lineage(
   return keys;
 }
 
+// A withdrawal has a narrower identity than a single-valued field. A
+// withdrawal of one value must not fence an unrelated current value.
+export function withdrawalKeys(slot: string, value: string, group: Aliases) {
+  const field = slot.split("·")[0]!;
+  const keys = multi(field)
+    ? [...group(identity(slot, value)), ...components(slot, value, group)]
+    : [field.length + ":" + field + normalize(value)];
+  return keys.map((key) => "withdraw:" + key);
+}
+
 export function spellings(slot: string, value: string, group: Aliases) {
   const terms = new Set([value]);
   for (const [variant, standard] of aliases) if (standard === value) terms.add(variant);
