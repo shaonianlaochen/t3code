@@ -1,0 +1,289 @@
+2026-12-18 UTC | Linux | Node v24.22.3
+977e768f247824622a814290812a96006e01947d
+c7656fc939fc821eaf21175034fce5762f390651
+a2cb453c9ce75b86e0d44bd191da816cff01f3c4387b2e2b115077fd5a47671e  m2-review-977e768f2.tgz
+185d6995b08fc0be3a3e1847b65f821421934c7b129641d71b52e2df28a6a5c3  m2-40ace94ef-astra-block.tgz
+f47843ee98559b2e588d545a86fec9c215f0dc7e1181be9bcbe6fe90c8eb6778  m2-review-40ace94ef.tgz
+16606d9bf102f3b03009a0fb0dda0d82db5839dd1e4da5fc7395e1d755849fa5  t3tools-personal-assistant-harness-0.2.1.tgz
+defc567a12db974d9e75d41c9e3580182645acb3342eb05d0ea83546ae45281f  t3tools-personal-assistant-harness-0.2.2.tgz
+19177c343fde1c0d15d3fe4b94a94d90c23d49cf1a6eb32c5f9fb0b757650d93  t3tools-personal-assistant-harness-0.2.3.tgz
+1a54c606be5358fd88efafb990655037311e43f326ca815a6a1ef350c395fc8a  t3tools-personal-assistant-harness-0.2.4.tgz
+== 0.2.3 baseline, review checkpoints ==
+FAIL 1.live {"claims":[["游泳和滑雪","active"],["书法","active"]],"quotes":["我喜欢游泳和滑雪","我喜欢书法"],"hits":[["游泳和滑雪","active"]]}
+FAIL 1.restored {"claims":[["游泳和滑雪","active"],["书法","active"]],"quotes":["我喜欢游泳和滑雪","我喜欢书法"],"hits":[["游泳和滑雪","active"]]}
+FAIL 1.context {"includesDeleted":true,"includesControl":true}
+PASS 2.ordered {"rows":[["风筝","disputed"],["苏州","active"]],"hits":[],"analyses":3,"withdrawalAdvanced":true,"jobs":0}
+PASS 2.ordered.restored {"restored":1,"hits":[]}
+FAIL 2.concurrent {"rows":[["风筝","active"],["苏州","retired"],["南京","active"]],"hits":[["风筝","active"]],"analyses":3,"withdrawalAdvanced":false,"jobs":0}
+FAIL 2.concurrent.restored {"restored":1,"hits":[["风筝","active"]]}
+OBS 3.before {"rows":[["芜湖","active"],["短句","observed"],["表格","approved"]],"independent":2}
+FAIL 3.live {"claims":[],"quotes":[],"actions":[]}
+FAIL 3.restored {"claims":[],"quotes":[],"actions":[]}
+FAIL 4.咖啡 {"rows":[["果汁","retired"],["咖啡","retired"],["茶","active"]],"prior":[null,"果汁","咖啡"],"reasons":[]}
+PASS 4.果汁 {"rows":[["果汁","retired"],["茶","active"]],"prior":[null,"果汁"],"reasons":[]}
+FAIL 5.span {"rows":[["杭州","disputed"]],"start":4,"userStart":10,"quote":"杭州"}
+FAILED CHECKS 9 1.live 1.restored 1.context 2.concurrent 2.concurrent.restored 3.live 3.restored 4.咖啡 5.span
+== 0.2.3 source, initial targeted tests ==
+ FAIL  src/runtime.test.ts > M2 consistency > retains only separately supported atoms across deletion, reassertion and cold restore
+ FAIL  src/runtime.test.ts > M2 consistency > revalidates in-flight withdrawal after unrelated change
+ FAIL  src/runtime.test.ts > M2 consistency > requires an active previous value and never invents a successor on disagreement
+ FAIL  src/runtime.test.ts > M2 consistency > preserves approvals of independent records sharing a field
+      Tests  4 failed | 2 passed | 58 skipped (64)
+== 0.2.4 offline replay ==
+t3tools-personal-assistant-harness-0.2.1.tgz: OK
+t3tools-personal-assistant-harness-0.2.2.tgz: OK
+t3tools-personal-assistant-harness-0.2.3.tgz: OK
+t3tools-personal-assistant-harness-0.2.4.tgz: OK
+original/extra.mjs: OK
+original/final.mjs: OK
+original/holdout.mjs: OK
+original/intercept.mjs: OK
+original/other.mjs: OK
+original/run.mjs: OK
+original/sources.mjs: OK
+block/check.mjs: OK
+block/intercept.mjs: OK
+block/legacy.mjs: OK
+PASS grounded alias merge {"value":"马铃薯","sources":2,"roles":["chat","analysis","chat","analysis"]}
+PASS correct via known alias {"rows":[["disputed","马铃薯"],["disputed","南瓜"]],"oldHits":0,"denials":[],"calls":6}
+PASS delete alias []
+PASS old backup + alias replay {"restored":0}
+PASS exact correction control [["马铃薯","disputed"],["南瓜","disputed"]]
+PASS erased source absent from linked evidence {"linked":true,"errors":["forgotten","forgotten"],"evidence":["进修"],"remaining":[["进修","disputed"]]}
+PASS old backup contains no deleted evidence {"restored":1,"quotes":["进修"]}
+mixed saved rows [ [Object: null prototype] { n: 1 } ]
+PASS authorized config dry-run: 2 chat, replay + excess {"inputLengths":[1,3],"error":"limit_reached","reserved":{"requests":2,"tokens":10240,"micros":61440,"blocked":0},"syntheticUsage":[{"provider":"openai","requested_model":"gpt-6.2-sol","effort":"medium","actual_model":null,"turns":1,"completed":0,"failed":1,"interrupted":0,"pending":0,"metered":0,"input_tokens":null,"output_tokens":null,"cached_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null},{"provider":"openai","requested_model":"gpt-6.2-sol","effort":"medium","actual_model":"gpt-6.2-sol","turns":2,"completed":2,"failed":0,"interrupted":0,"pending":0,"metered":2,"input_tokens":190,"output_tokens":42,"cached_tokens":30,"cache_write_tokens":6,"reasoning_tokens":12}]}
+PASS no background tasks {"dream":0,"analysis":0,"attempts":2}
+PASS restart remains capped {"error":"limit_reached","calls":2}
+PASS concurrent requests {"calls":1,"states":["completed","502"],"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS concurrent tokens {"calls":1,"states":["completed","502"],"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS concurrent budget {"calls":1,"states":["completed","502"],"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS oversize refusal + no retry after 429 {"errors":["limit_reached","upstream_http_429","upstream_http_429"],"calls":1,"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS shared chat/analysis cap {"purposes":["analysis","chat"],"error":"limit_reached"}
+PASS reviewed feedback separate from core {"coreCount":1,"sourceCount":2,"styleInContext":true}
+PASS persona separation {"persona":"two"}
+PASS cross-scope and stale core refusal {"versions":2,"cross":{"detail":"stale_core"},"stale":{"detail":"stale_core"}}
+PASS rollback survives restart, existing chats pinned {"names":["你的名字是甲。","你的名字是丙。","你的名字是甲。"],"actions":["configure","configure","rollback"]}
+PASS denial before restore {"state":"disputed","ledgerChanged":true}
+PASS older backup preserves subsequent denial {"restored":0,"hit":[]}
+findings []
+PASS replacement before restore {"active":"豆浆","headChanged":true}
+PASS superseded value not active after restore {"restored":0,"active":[]}
+PASS approved dependent reflection and chat erased {"claims":0,"evidence":0,"revisions":0,"turns":["forgotten","forgotten","forgotten"]}
+PASS approved dependent reflection absent after restore {"restored":0}
+PASS ignore or malformed analysis never falls back {"analysis":4,"reasons":["invalid_analysis","invalid_analysis","invalid_analysis"],"rows":0}
+PASS reverse correction 文旦 [["文旦","disputed"],["枇杷","disputed"]]
+PASS confirmed lineage 文旦 [["枇杷","active"]]
+PASS reverse correction 柚子 [["柚子","disputed"],["枇杷","disputed"]]
+PASS confirmed lineage 柚子 [["枇杷","active"]]
+PASS reverse correction 茄子 [["茄子","disputed"],["枇杷","disputed"]]
+PASS confirmed lineage 茄子 [["枇杷","active"]]
+PASS reverse correction 落苏 [["落苏","disputed"],["枇杷","disputed"]]
+PASS confirmed lineage 落苏 [["枇杷","active"]]
+PASS unbound multi-value correction cannot add []
+PASS cross surface erasure [["学小号","disputed"]]
+PASS real 0.2.1 backup [["陶笛","disputed"],["飞鸟集","active"]]
+PASS real 0.2.1 upgrade [["陶笛","disputed"],["飞鸟集","active"]]
+PASS real 0.2.2 backup [["陶笛","disputed"],["飞鸟集","active"]]
+PASS real 0.2.2 upgrade [["陶笛","active"],["飞鸟集","active"]]
+PASS assistant quotation partial erase {"states":["observed"],"basis":["先看重点。"]}
+PASS partial erase after restore {"states":["observed"],"basis":["先看重点。"]}
+PASS new unseen alias denial and independent replacement {"active":["竖琴","杏仁露"]}
+PASS no stale outgoing context {"inputs":2}
+PASS selective invalidation without change replay {"restored":1}
+PASS cold restore outgoing context {"calls":2}
+original 46/46
+PASS 1.live {"claims":[["滑雪","active"],["书法","active"]],"quotes":["滑雪","我喜欢书法"],"hits":[]}
+PASS 1.restored {"claims":[["滑雪","active"],["书法","active"]],"quotes":["滑雪","我喜欢书法"],"hits":[]}
+PASS 1.context {"includesDeleted":false,"includesControl":true}
+PASS 2.ordered {"rows":[["风筝","disputed"],["苏州","active"]],"hits":[],"analyses":3,"withdrawalAdvanced":true,"jobs":0}
+PASS 2.ordered.restored {"restored":1,"hits":[]}
+PASS 2.concurrent {"rows":[["风筝","disputed"],["苏州","retired"],["南京","active"]],"hits":[],"analyses":3,"withdrawalAdvanced":true,"jobs":0}
+PASS 2.concurrent.restored {"restored":0,"hits":[]}
+OBS 3.before {"rows":[["芜湖","active"],["短句","observed"],["表格","approved"]],"independent":2}
+PASS 3.live {"claims":[["表格","approved"]],"quotes":["我喜欢你用表格回答","请继续用表格回答"],"actions":["proposed","approved"]}
+PASS 3.restored {"claims":[["表格","approved"]],"quotes":["我喜欢你用表格回答","请继续用表格回答"],"actions":["proposed","approved"]}
+PASS 4.咖啡 {"rows":[["果汁","active"]],"prior":[null],"reasons":[{"seq":2,"reason":"unknown_target"}]}
+PASS 4.果汁 {"rows":[["果汁","retired"],["茶","active"]],"prior":[null,"果汁"],"reasons":[]}
+PASS 5.span {"rows":[],"userStart":10}
+FAILED CHECKS 0
+block 12/12
+PASS previousErase.upgrade {"claims":[["阅读","active"],["茶具","active"]],"sources":2}
+PASS previousErase.before {"claims":[["阅读","active"],["茶具","active"]],"sources":2}
+PASS previousErase.after {"claims":[["阅读","active"],["茶具","active"]],"sources":2}
+PASS currentErase.upgrade {"claims":[["阅读","active"],["茶具","active"]],"sources":2}
+PASS currentErase.before {"claims":[["阅读","active"],["茶具","active"]],"sources":2}
+PASS retractfalse.live [["素描和篆刻","disputed"],["篆刻","active"]]
+PASS retractfalse.cold [["篆刻","active"]]
+PASS retracttrue.live [["素描","disputed"],["素描和篆刻","disputed"],["篆刻","active"]]
+PASS retracttrue.cold [["篆刻","active"]]
+PASS legacySpan {"state":"disputed","start":null}
+PASS legacyCold {"state":"disputed","start":null}
+upgrade 11/11
+== 0.2.4 checks, exit status 0 including vp lint src vite.config.ts (no stdout) ==
+Checking formatting...
+All matched files use the correct format.
+Finished in 166ms on 26 files using 4 threads.
+~/apps/personal-assistant-harness$ effect-tsgo tsrs --noEmit ⊘ cache disabled
+~/apps/personal-assistant-harness$ vp pack ⊘ cache disabled
+ℹ entry: src/bin.ts, src/demo.ts
+ℹ target: node24
+ℹ tsconfig: tsconfig.json
+ℹ Build start
+ℹ Cleaning 15 files
+ℹ Granting execute permission to dist/bin.mjs
+ℹ Granting execute permission to dist/demo.mjs
+ℹ dist/bin.mjs                    572.72 kB │ gzip: 144.13 kB
+ℹ dist/demo.mjs                     4.21 kB │ gzip:   1.85 kB
+ℹ dist/package-DGIlPtzz.mjs         1.41 MB
+ℹ dist/third-party-licenses.json    6.97 kB │ gzip:   1.68 kB
+ℹ dist/package.json                 0.21 kB │ gzip:   0.16 kB
+ℹ 5 files, total: 1.99 MB
+✔ Build complete in 309ms
+~/apps/personal-assistant-harness$ vp test run --config ../../vite.config.ts --dir src --reporter=verbose ⊘ cache disabled
+ RUN  v5.1.1 /workspace/t3code-personal-assistant/apps/personal-assistant-harness
+ ✓ src/runtime.test.ts > M1 runtime > requires dedicated credentials and only uses mock when configured 309ms
+ ✓ src/runtime.test.ts > M1 runtime > rejects duplicate personas, implicit reasoning, inline keys and unknown providers 3ms
+ ✓ src/runtime.test.ts > M1 runtime > authenticates, restricts host and rejects bad IDs and empty messages 154ms
+ ✓ src/runtime.test.ts > M1 runtime > keeps persona snapshots, bounded history, model pinning and reported usage across restarts 588ms
+ ✓ src/runtime.test.ts > M1 runtime > normalizes legacy UUIDs and measures trimmed text in Unicode code points 179ms
+ ✓ src/runtime.test.ts > M1 runtime > rejects a future database before applying M1 recovery 52ms
+ ✓ src/runtime.test.ts > M1 runtime > deduplicates concurrent sends without blocking a different conversation 223ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 401 without retry or fallback 172ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 429 without retry or fallback 163ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 503 without retry or fallback 162ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 302 without retry or fallback 180ms
+ ✓ src/runtime.test.ts > M1 runtime > counts reported usage on incomplete turns but excludes them from history 211ms
+ ✓ src/runtime.test.ts > M1 runtime > refuses a second owner and marks a lost pending turn interrupted without retry 234ms
+ ✓ src/runtime.test.ts > M1 runtime > handles timeout responses 181ms
+ ✓ src/runtime.test.ts > M1 runtime > handles malformed responses 166ms
+ ✓ src/runtime.test.ts > M1 runtime > handles empty responses 181ms
+ ✓ src/runtime.test.ts > M1 runtime > handles no_usage responses 157ms
+ ✓ src/runtime.test.ts > M1 runtime > releases a cancelled turn and never reissues an uncertain call 179ms
+ ✓ src/runtime.test.ts > M2 > uses grounded user evidence, isolates scopes, retires old facts and pauses contradictions 436ms
+ ✓ src/runtime.test.ts > M2 > requires distinct feedback, approval and auditable rollback, rejects privileged changes 324ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > replays erasures after a stale snapshot, detects tampering and restores only the surviving evidence 614ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > prevents stale answers, assistant guesses and cross-persona disclosures 324ms
+ ✓ src/runtime.test.ts > M2 persona continuity > keeps approved interests separate from identity across restarts and model changes 645ms
+ ✓ src/runtime.test.ts > M2 persona continuity > does not send private notes to the official provider without opt-in 160ms
+ ✓ src/runtime.test.ts > M2 scenario bank > checks development inputs for unsupported attribution, without scoring or opening reserved responses 1ms
+ ✓ src/runtime.test.ts > M2 scenario bank > drains a durable backlog after restart without replaying a superseded or erased turn 283ms
+ ✓ src/runtime.test.ts > M2 durability > finishes a journaled erase after interruption and rolls back a partially restored snapshot 446ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > removes superseded dependencies from short history but preserves the transcript 459ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops sending replies derived from private notes when sharing is switched off 406ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after rollback 721ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after expiry 626ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > does not learn a name, address or preference from questions and commands 2ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > keeps distinct synonym matches when the lexical candidate window fills 4340ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > rejects divergent ledgers and backups even at the same watermark 533ms
+ ✓ src/runtime.test.ts > M2 remediation > does not promote ambiguous statements or keep negated preferences 341ms
+ ✓ src/runtime.test.ts > M2 remediation > merges corrected identity, erases derived growth and filters pre-erase backups 535ms
+ ✓ src/runtime.test.ts > M2 remediation > pins core snapshots and rolls back with optimistic version checks 343ms
+ ✓ src/runtime.test.ts > M2 structured and metered > requires explicit ceilings before authorizing an official provider 1ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe requests across concurrent sessions and restart 308ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe tokens across concurrent sessions and restart 290ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe budget_microusd across concurrent sessions and restart 321ms
+ ✓ src/runtime.test.ts > M2 structured and metered > reserves uncertain requests and refuses oversize inputs and background excess 246ms
+ ✓ src/runtime.test.ts > M2 structured and metered > grounds strict model judgments and reflection in distinct completed exchanges 786ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > never learns from a paid chat without separate analysis consent 2678ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > uses unambiguous dictionary identities and removes all versions after a restored correction 561ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > holds nonliteral model corrections for owner review and records the old identity 320ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > drops a model reflection if its source is erased during inference 239ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > stops on overreported usage before analysis or any new request 196ms
+ ✓ src/runtime.test.ts > M2 analysis boundaries > records protected actions without changing identity or granting privileges 211ms
+ ✓ src/runtime.test.ts > M2 analysis boundaries > does not trigger another billable request after an unmetered reply 188ms
+ ✓ src/runtime.test.ts > M2 arbitration > never reinterprets a correction without a multi-value target as an assertion 197ms
+ ✓ src/runtime.test.ts > M2 arbitration > resolves 横笛 and 长笛 to one correction target 436ms
+ ✓ src/runtime.test.ts > M2 arbitration > resolves 长笛 and 横笛 to one correction target 454ms
+ ✓ src/runtime.test.ts > M2 evidence boundaries > separates a mixed source from independent support, history and outgoing messages 528ms
+ ✓ src/runtime.test.ts > M2 upgrade > isolates legacy v4 whole-turn quotes even when the original conversation is missing 281ms
+ ✓ src/runtime.test.ts > M2 invalidation > filters stale versions on a cold restore and retains a fresh snapshot and unrelated facts 1002ms
+ ✓ src/runtime.test.ts > M2 invalidation > quarantines an interrupted automatic replacement on restart without replaying the job 344ms
+ ✓ src/runtime.test.ts > M2 feedback provenance > withdraws approval but preserves independent feedback when one supporting source is erased 420ms
+ ✓ src/runtime.test.ts > M2 consistency > retains only separately supported atoms across deletion, reassertion and cold restore 2124ms
+ ✓ src/runtime.test.ts > M2 consistency > revalidates in-flight withdrawal after unrelated change 330ms
+ ✓ src/runtime.test.ts > M2 consistency > revalidates in-flight withdrawal after same change 395ms
+ ✓ src/runtime.test.ts > M2 consistency > revalidates in-flight withdrawal after forgotten change 389ms
+ ✓ src/runtime.test.ts > M2 consistency > requires an active previous value and never invents a successor on disagreement 290ms
+ ✓ src/runtime.test.ts > M2 consistency > preserves approvals of independent records sharing a field 362ms
+ ✓ src/runtime.test.ts > M2 state invariants > matches an independent reference set across seeded mutations 3741 1435ms
+ ✓ src/runtime.test.ts > M2 state invariants > matches an independent reference set across seeded mutations 7369 1573ms
+ ✓ src/runtime.test.ts > M2 state invariants > matches an independent reference set across seeded mutations 104729 1659ms
+ ✓ src/runtime.test.ts > M2 state invariants > rejects ambiguous speaker offsets and binds a unique fragment to its actual request 260ms
+ ✓ src/runtime.test.ts > M2 state invariants > prevents forgotten atoms from hitching a ride on new history while retaining independent evidence 394ms
+ ✓ src/runtime.test.ts > M2 durable source selection > keeps a queued withdrawal when a different source redacts its reply 466ms
+ Test Files  1 passed (1)
+      Tests  70 passed (70)
+   Start at  15:32:13
+   Duration  35.25s (tests 99%)
+[模拟 · 白璃] 我喜欢骑自行车。
+重启后恢复首轮，同一请求重放未增加轮次。
+检索「单车」命中「骑自行车」，原话与请求号一致。
+[模拟 · 白璃] 我计划周末骑车。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+~/apps/personal-assistant-harness$ node src/memory/evaluate.ts ⊘ cache disabled
+M5 keyword first hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 3.48 peakRSSKiB 266884
+M5 keyword warm hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 6.10 peakRSSKiB 268124
+M5 time first hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 3.67 peakRSSKiB 268468
+M5 time warm hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 3.26 peakRSSKiB 268700
+M5 hybrid first hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 7.64 peakRSSKiB 270020
+M5 hybrid warm hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 7.26 peakRSSKiB 270544
+No cross-scope or stale hits
+raw 490 overlap 2 unique 475
+review IDs 350.1 464.1 91.1 155.1 202.1 22.1 73.1 426.3 299.1 269.1 142.1 425.3 351.1 143.1 239.1 120.1 181.1 43.1 333.1 336.1 391.1 447.1 434.2 422.1 29.1 131.1 141.1 144.1 462.1 286.1 65.1 154.1 310.1 267.1 312.1 450.3 110.1 230.1 451.1 428.2
+local candidate IDs []
+owner review, no automatic promotion 2
+supplemental direct 8 false assertions blocked from active 8 of which held for review 5
+wrong subject / altered quote refused 950
