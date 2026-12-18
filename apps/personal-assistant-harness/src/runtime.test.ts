@@ -1550,3 +1550,48 @@ effectIt.layer(NodeServices.layer)("M2 analysis boundaries", (it) => {
     }),
   );
 });
+
+effectIt.layer(NodeServices.layer)("M2 arbitration", (it) => {
+  it.effect.each([
+    ["横笛", "长笛"],
+    ["长笛", "横笛"],
+  ])("resolves %s and %s to one correction target", ([original, alias]) =>
+    Effect.gen(function* () {
+      const c = yield* start(yield* fixture, {
+        config: analysisConfig,
+        fetch: async (url, init) => {
+          const body = await new Request(url, init).json();
+          if (!body.text) return Response.json(completion);
+          const { user } = JSON.parse(body.input[0].content);
+          const previous = user.split("，")[1] ?? "";
+          return structured({
+            act: previous ? "correct" : "assert",
+            subject: "user",
+            field: "喜好",
+            quote: user,
+            value: previous ? "竖琴" : original,
+            previous,
+            assistant_span: "",
+          });
+        },
+      });
+      const say = Effect.fn(function* (s: string) {
+        yield* c.send(yield* c.create(), s);
+        yield* c.call(base + "dream", {});
+      });
+      yield* say("我喜欢" + original);
+      yield* say("我改成竖琴了，钢琴");
+      expect((yield* c.call(memories)).data).toMatchObject([{ value: original, state: "active" }]);
+      expect((yield* c.call(base + "reflection-denials")).data).toMatchObject([
+        { reason: "unknown_target" },
+      ]);
+      yield* say("我改成竖琴了，" + alias);
+      const rows = (yield* c.call(memories)).data as Item[];
+      expect(rows).toMatchObject([
+        { value: original, state: "disputed" },
+        { value: "竖琴", state: "disputed", prior: rows[0]!.id },
+      ]);
+      expect((yield* c.call(base + "search", query("喜好"))).data).toEqual([]);
+    }),
+  );
+});
