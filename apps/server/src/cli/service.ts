@@ -1,4 +1,5 @@
-import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
+import * as CliError from "effect/cli/CliError";
+import { trustedUpdates } from "@t3tools/shared/distribution";
 import * as NodeUtil from "node:util";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -126,15 +127,15 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
   if (status.installed && status.current) {
     return { changed: false, status } satisfies ServiceReconcileResult;
   }
-  if (!T3_CONNECT_INCLUDED)
+  if (!trustedUpdates)
     return yield* new BootService.BootServiceCommandError({
       step: "verifying the distribution (service installation disabled)",
     });
   if (status.supported && !status.installed) {
     // A new service listens on this machine only, until `t3 up` opens the local network.
     const { entries } = yield* readServiceEnv(baseDir);
-    if (entries.T3CODE_LAN === undefined && entries.T3CODE_HOST === undefined) {
-      yield* writeServiceEnv(baseDir, { T3CODE_LAN: "false" });
+    if (entries.SLWB_LAN === undefined && entries.SLWB_HOST === undefined) {
+      yield* writeServiceEnv(baseDir, { SLWB_LAN: "false" });
     }
   }
   if (
@@ -231,10 +232,20 @@ function formatServiceStatus(
   ].join("\n");
 }
 
+const requireServiceSupport = trustedUpdates
+  ? Effect.void
+  : Effect.fail(
+      new CliError.UserError({
+        cause: "local distribution",
+        userMessage: "Service management is disabled for local builds.",
+      }),
+    );
+
 const runServiceCommand = Effect.fn("cli.service.run")(function* <A, E, R>(
   flags: { readonly baseDir: Parameters<typeof resolveCliAuthConfig>[0]["baseDir"] },
   run: Effect.Effect<A, E, R>,
 ) {
+  yield* requireServiceSupport;
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel);
   return yield* run.pipe(Effect.provide(Layer.merge(layer(config), ServerConfig.layer(config))));
@@ -404,6 +415,7 @@ const serviceProtectCommand = Command.make("protect", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      yield* requireServiceSupport;
       const unsupported = "Service protection needs Linux with systemd.";
       if ((yield* HostProcess.Platform) !== "linux") return yield* Console.log(unsupported);
       // Before resolving config, which creates T3 directories that root would then own.

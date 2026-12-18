@@ -14,6 +14,10 @@ import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
 import { installCli, isForegroundProcStat, isForegroundPs, offerCliInstall } from "./install.ts";
 
 // Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/distribution", async (original) => ({
+  ...(await original<typeof import("@t3tools/shared/distribution")>()),
+  trustedUpdates: true,
+}));
 vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 const VERSION = packageJson.version;
@@ -44,7 +48,7 @@ const setup = Effect.gen(function* () {
         PATH: "/usr/bin",
         SHELL: "/bin/zsh",
         T3CODE_INSTALL_BIN_DIR: binDir,
-        T3CODE_NPM_LAUNCHER_PATH: path.join(npmPackage, "bin/t3.mjs"),
+        SLWB_NPM_LAUNCHER_PATH: path.join(npmPackage, "bin/t3.mjs"),
         ...env,
       }),
     );

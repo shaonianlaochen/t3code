@@ -1,3 +1,4 @@
+import { checkPrivateFiles } from "@t3tools/shared/distributionHome";
 import { EnvironmentId, type PersistedSavedEnvironmentRecord } from "@t3tools/contracts";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Context from "effect/Context";
@@ -175,16 +176,23 @@ function readRegistryDocument(
   fileSystem: FileSystem.FileSystem,
   registryPath: string,
 ): Effect.Effect<SavedEnvironmentRegistryDocument, DesktopSavedEnvironmentsReadRegistryError> {
-  return fileSystem.readFileString(registryPath).pipe(
-    Effect.catch((error) =>
-      error.reason._tag === "NotFound"
-        ? Effect.succeed<string | null>(null)
-        : Effect.fail(
-            new DesktopSavedEnvironmentsReadError({
-              registryPath,
-              cause: error,
-            }),
-          ),
+  return Effect.try({
+    try: () => checkPrivateFiles(registryPath),
+    catch: (cause) => new DesktopSavedEnvironmentsReadError({ registryPath, cause }),
+  }).pipe(
+    Effect.andThen(
+      fileSystem.readFileString(registryPath).pipe(
+        Effect.catch((error) =>
+          error.reason._tag === "NotFound"
+            ? Effect.succeed<string | null>(null)
+            : Effect.fail(
+                new DesktopSavedEnvironmentsReadError({
+                  registryPath,
+                  cause: error,
+                }),
+              ),
+        ),
+      ),
     ),
     Effect.flatMap((raw) =>
       raw === null

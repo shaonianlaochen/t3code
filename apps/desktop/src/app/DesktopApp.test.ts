@@ -359,7 +359,7 @@ it.effect(
       yield* fs.writeFileString(
         launcher,
         DesktopCliShim.renderCliShim({
-          target: { kind: "appimage", appImage: removedAppImage, executableName: "t3code" },
+          target: { kind: "appimage", appImage: removedAppImage, executableName: "slwb" },
           shimPath: launcher,
           t3Home: baseDir,
         }),
@@ -429,7 +429,7 @@ it.effect.each([true, false])(
       yield* Fiber.join(app);
       assert.deepEqual(
         events.filter((event) => event.startsWith("protocol:")),
-        isPackaged ? ["protocol:t3code"] : [],
+        isPackaged ? ["protocol:slwb"] : [],
       );
     }).pipe(Effect.provide(DesktopShutdown.layer)),
 );

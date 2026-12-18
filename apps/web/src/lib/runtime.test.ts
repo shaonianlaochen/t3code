@@ -7,6 +7,7 @@ import * as Tracer from "effect/Tracer";
 import "./runtime";
 
 afterEach(() => {
+  vi.doUnmock("@t3tools/shared/connectBuild");
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -21,6 +22,12 @@ describe("web runtime relay telemetry policy", () => {
     {
       surface: "desktop opt-out",
       desktopBridge: { getRelayTelemetryEnabled: () => false },
+      exports: false,
+    },
+    {
+      surface: "local distribution with an enabled legacy bridge",
+      desktopBridge: { getRelayTelemetryEnabled: () => true },
+      local: true,
       exports: false,
     },
     {
@@ -66,8 +73,10 @@ describe("web runtime relay telemetry policy", () => {
   ])("applies $surface before the first relay span", async (surface) => {
     const { desktopBridge, exports } = surface;
     vi.resetModules();
+    if (!("local" in surface))
+      vi.doMock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
     vi.stubEnv("T3CODE_TELEMETRY_ENABLED", "false");
-    vi.stubEnv("T3CODE_OTEL_SDK_DISABLED", "true");
+    vi.stubEnv("SLWB_OTEL_SDK_DISABLED", "true");
     vi.stubEnv("OTEL_SDK_DISABLED", "true");
     vi.stubEnv("VITE_RELAY_OTLP_TRACES_URL", "https://telemetry.example.test/v1/traces");
     vi.stubEnv("VITE_RELAY_OTLP_TRACES_DATASET", "relay-test");

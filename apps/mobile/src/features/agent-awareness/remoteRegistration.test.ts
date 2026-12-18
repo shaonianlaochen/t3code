@@ -1,5 +1,6 @@
 /// <reference types="node" />
 
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 import * as NodeCrypto from "node:crypto";
 
 import { beforeEach, vi } from "vite-plus/test";
@@ -1035,7 +1036,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
     });
 
     const aggregate: RelayAgentActivityAggregateState = {
-      title: "T3 Code",
+      title: "Lio",
       subtitle: "Agent work in progress",
       activeCount: 1,
       updatedAt: "2026-10-18T10:00:00.000Z",

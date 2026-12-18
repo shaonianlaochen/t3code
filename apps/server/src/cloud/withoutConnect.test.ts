@@ -15,7 +15,7 @@ vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: false }));
 
 it("ignores existing Connect and relay tracing configuration", () => {
   const env = {
-    T3CODE_TELEMETRY_ENABLED: "true",
+    SLWB_TELEMETRY_ENABLED: "true",
     T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: "https://relay.example.test/traces",
     T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: "test",
     T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: "example",

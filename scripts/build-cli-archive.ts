@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Runtime archives must run without host Node, npm, or compilers. */
+import { brand, release } from "@t3tools/shared/distribution";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Config from "effect/Config";
@@ -96,7 +97,7 @@ export function cliArchivePlatformKey(platform: BuildPlatform, arch: BuildArch):
 }
 
 export function cliArchiveStem(version: string, platform: BuildPlatform, arch: BuildArch): string {
-  return `t3-${version}-${cliArchivePlatformKey(platform, arch)}`;
+  return `${brand.command}-${version}-${cliArchivePlatformKey(platform, arch)}`;
 }
 
 export function cliArchiveFileName(version: string, platform: BuildPlatform, arch: BuildArch) {
@@ -596,7 +597,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const path = yield* Path.Path;
   const repoRoot = yield* RepoRoot;
   const serverDir = path.join(repoRoot, "apps/server");
-  const executableName = input.platform === "win" ? "t3.exe" : "t3";
+  const executableName = brand.command + (input.platform === "win" ? ".exe" : "");
   // tsdown suffixes cross-built executables; prefer the exact target over the plain host build.
   const targetKey = `${input.platform === "mac" ? "darwin" : input.platform}-${input.arch}`;
   const targetExecutable = path.join(
@@ -610,7 +611,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const builtExecutable = (yield* fs.exists(targetExecutable))
     ? targetExecutable
     : targetKey === hostKey
-      ? path.join(serverDir, "dist-exe", executableName)
+      ? path.join(serverDir, "dist-exe", input.platform === "win" ? "t3.exe" : "t3")
       : targetExecutable;
   const webClient = path.join(serverDir, "dist/client");
   const resourceMonitorDir = Option.getOrElse(input.resourceMonitorDir, () =>
@@ -633,6 +634,8 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.makeDirectory(contentDir, { recursive: true });
 
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
+  for (const file of ["LICENSE", "TRADEMARK.md"])
+    yield* fs.copyFile(path.join(repoRoot, file), path.join(contentDir, file));
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
@@ -656,14 +659,14 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
       catch: (cause) => new CliArchiveLinuxArm64PageError({ executablePath, cause }),
     });
   }
-  if (input.platform === "mac") {
+  if (release.signer && input.platform === "mac") {
     yield* signMacArchiveContents({
       repoRoot,
       contentDir,
       executablePath,
       notarySubmissionFile: input.notarySubmissionFile,
     });
-  } else if (input.platform === "win") {
+  } else if (release.signer && input.platform === "win") {
     yield* signWindowsExecutable(executablePath);
   }
   if (input.platform !== "win") {

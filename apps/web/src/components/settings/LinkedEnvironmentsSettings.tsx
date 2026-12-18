@@ -1,3 +1,4 @@
+import { brand } from "@t3tools/shared/distribution";
 import { useAtomValue } from "@effect/atom-react";
 import {
   linkBackBlockLabel,
@@ -582,7 +583,10 @@ export function LinkEnvironmentDialog({
                   onChange={(event) => setPairingCode(event.target.value)}
                   placeholder={
                     machine === null
-                      ? gt("From Sharing & access there, or t3 pair")
+                      ? gt("From Sharing & access there, or t3 pair").replace(
+                          "t3 pair",
+                          brand.command + " pair",
+                        )
                       : gt("Paste the code")
                   }
                   disabled={busy}

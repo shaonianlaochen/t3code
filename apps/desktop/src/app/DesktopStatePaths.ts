@@ -1,3 +1,5 @@
+import { independentHome, checkStateOwner } from "@t3tools/shared/distributionHome";
+import { homeDirectoryName } from "@t3tools/shared/distribution";
 import * as Option from "effect/Option";
 
 export type JoinPath = (first: string, ...segments: string[]) => string;
@@ -15,8 +17,10 @@ export function resolveDesktopBaseDir(input: {
   readonly joinPath: JoinPath;
   readonly t3Home: Option.Option<string>;
 }): string {
-  return Option.getOrElse(normalizeConfiguredBaseDir(input.t3Home), () =>
-    input.joinPath(input.homeDirectory, ".t3"),
+  return independentHome(
+    Option.getOrElse(normalizeConfiguredBaseDir(input.t3Home), () =>
+      input.joinPath(input.homeDirectory, homeDirectoryName),
+    ),
   );
 }
 
@@ -28,5 +32,9 @@ export function resolveDesktopStateDir(input: {
 }): string {
   const useDevSubdir =
     input.isDevelopment && Option.isNone(normalizeConfiguredBaseDir(input.t3Home));
-  return input.joinPath(input.baseDir, useDevSubdir ? "dev" : "userdata");
+  const directory = independentHome(
+    input.joinPath(input.baseDir, useDevSubdir ? "dev" : "userdata"),
+  );
+  checkStateOwner(directory, false);
+  return directory;
 }

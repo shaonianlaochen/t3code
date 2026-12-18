@@ -1,4 +1,5 @@
-import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
+import { brand } from "@t3tools/shared/distribution";
+import { trustedUpdates } from "@t3tools/shared/distribution";
 import { type LauncherOptions, main as runServiceLauncher } from "../serviceLauncher.ts";
 
 /** The flags a Windows task passes, parsed here so the launcher starts without the full CLI. */
@@ -20,9 +21,9 @@ export function parseServiceLauncherArgs(args: ReadonlyArray<string>): LauncherO
 
 export async function runServiceLauncherCli(options?: LauncherOptions): Promise<void> {
   try {
-    if (!T3_CONNECT_INCLUDED)
+    if (!trustedUpdates)
       throw new Error(
-        "Unverified service runtimes are disabled. Start the verified server with t3 serve.",
+        `Unverified service runtimes are disabled. Start the verified server with ${brand.command} serve.`,
       );
     await runServiceLauncher(options);
   } catch (cause) {

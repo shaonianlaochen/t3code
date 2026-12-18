@@ -1,3 +1,4 @@
+import { desktopScheme } from "./distribution.ts";
 import { T3_CONNECT_INCLUDED } from "./connectBuild.ts";
 import { isLoopbackHost } from "./preview.ts";
 
@@ -5,7 +6,9 @@ export function providerAuthReturnUrl(value: string | undefined): string | undef
   if (!value) return undefined;
   try {
     const url = new URL(value);
-    const desktop = ["t3code:", "t3code-dev:"].includes(url.protocol) && url.host === "app";
+    const desktop =
+      [desktopScheme(true), desktopScheme(false)].includes(url.protocol.slice(0, -1)) &&
+      url.host === "app";
     const web =
       ["http:", "https:"].includes(url.protocol) &&
       (isLoopbackHost(url.hostname) ||

@@ -169,7 +169,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
       args: devRunner("dev:server", ports),
       env: {
         ...webEnv,
-        T3CODE_DEV_ALLOWED_ORIGINS: origin,
+        SLWB_DEV_ALLOWED_ORIGINS: origin,
         T3CODE_DEV_AUTH_TOKEN: credential,
       },
       onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),

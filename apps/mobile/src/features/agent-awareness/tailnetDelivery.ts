@@ -1,3 +1,4 @@
+import { runtime } from "@t3tools/shared/distribution";
 import {
   AuthOrchestrationReadScope,
   type EnvironmentId,
@@ -234,7 +235,7 @@ function watchEnvironment(id: EnvironmentId, native: LocalNotifications) {
         id,
         event.thread,
         event.kind,
-        (Array.isArray(scheme) ? scheme[0] : scheme) ?? "t3code",
+        (Array.isArray(scheme) ? scheme[0] : scheme) ?? runtime.namespace,
         event.grouped,
       );
       if (!accepted) {
@@ -324,7 +325,7 @@ export function consumeTailnetLink(url: string, navigate: (path: string) => void
   if (!match) return false;
   cancelPendingLink?.();
   const scheme = Constants.expoConfig?.scheme;
-  if (match[1] !== ((Array.isArray(scheme) ? scheme[0] : scheme) ?? "t3code")) return true;
+  if (match[1] !== ((Array.isArray(scheme) ? scheme[0] : scheme) ?? runtime.namespace)) return true;
   let environment: string, thread: string;
   try {
     environment = decodeURIComponent(match[2]!);

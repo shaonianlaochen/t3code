@@ -1,3 +1,4 @@
+import { runtime } from "@t3tools/shared/distribution";
 import type {
   AuthClientMetadata,
   AuthClientMetadataDeviceType,
@@ -12,7 +13,7 @@ import * as Mac from "effect/crypto/Mac";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
 
-const SESSION_COOKIE_NAME = "t3_session";
+const SESSION_COOKIE_NAME = `${runtime.namespace}_session`;
 
 /** Cookies span ports; use separate names for servers sharing a hostname. */
 export function resolveSessionCookieName(input: {

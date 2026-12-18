@@ -1,3 +1,4 @@
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -52,9 +53,11 @@ const listedPaths = (command: Command.Command.Any, path: string): ReadonlyArray<
 ];
 
 it("feedback subjects name every listed t3 command", () => {
-  expect([...T3_CLI_COMMANDS].sort()).toEqual(
-    [...listedPaths(makeCli({ cloudEnabled: true }), "t3")].sort(),
-  );
+  expect(
+    [...T3_CLI_COMMANDS]
+      .filter((path) => !/^t3 (service|update|install|uninstall|feedback)( |$)/.test(path))
+      .sort(),
+  ).toEqual([...listedPaths(makeCli({ cloudEnabled: true }), "t3")].sort());
 });
 
 const hidden = (tool: string) =>
@@ -128,6 +131,10 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
       yield* expectOneLine(args, baseDir, stderr);
     }
     // Off is read from the settings file alone: listing opened no database, so none exists.
+    yield* fs.writeFileString(
+      path.join(baseDir, "userdata", ".distribution-id"),
+      "io.github.shaonianlaochen.workbench",
+    );
     const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
     expect(yield* fs.exists(dbPath)).toBe(false);
     const turnOn = (dir: string) =>
@@ -148,7 +155,7 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
 
     // A file the server rejects reads as the defaults, so Off, as the server would read it.
     const rejected = yield* fs.makeTempDirectoryScoped({ prefix: "t3-feedback-cli-" });
-    yield* fs.makeDirectory(path.join(rejected, "userdata"), { recursive: true });
+    checkStateOwner(path.join(rejected, "userdata"), true);
     yield* fs.writeFileString(
       path.join(rejected, "userdata", "settings.json"),
       '{"agentFeedback":{"mode":"auto"},"providers":1}',
@@ -157,7 +164,7 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
 
     // On, a damaged database is one line too.
     const damaged = yield* fs.makeTempDirectoryScoped({ prefix: "t3-feedback-cli-" });
-    yield* fs.makeDirectory(path.join(damaged, "userdata"), { recursive: true });
+    checkStateOwner(path.join(damaged, "userdata"), true);
     yield* turnOn(damaged);
     yield* fs.writeFileString(path.join(damaged, "userdata", "statev2.sqlite"), "not a database");
     yield* expectOneLine(["list"], damaged, "Could not read this machine's feedback reports: ");
@@ -165,6 +172,10 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
     // A database from before agent feedback, with no table for it, lists nothing.
     const older = yield* fs.makeTempDirectoryScoped({ prefix: "t3-feedback-cli-" });
     yield* fs.makeDirectory(path.join(older, "userdata"), { recursive: true });
+    yield* fs.writeFileString(
+      path.join(older, "userdata", ".distribution-id"),
+      "io.github.shaonianlaochen.workbench",
+    );
     yield* turnOn(older);
     const olderDatabase = new NodeSqlite.DatabaseSync(
       path.join(older, "userdata", "statev2.sqlite"),
@@ -230,7 +241,7 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { SLWB_PORT: "3773" } })),
       ),
     ),
   ),

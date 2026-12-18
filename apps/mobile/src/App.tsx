@@ -1,3 +1,4 @@
+import { appSchemes } from "@t3tools/shared/distribution";
 import {
   consumeTailnetLink,
   installTailnetAlerts,
@@ -146,10 +147,8 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
 const appLinking = {
   prefixes: [
     Linking.createURL("/"),
-    "t3code://",
-    "t3code-dev://",
-    "t3code-preview://",
-    DEFAULT_HOSTED_APP_URL,
+    ...appSchemes.map((scheme) => `${scheme}://`),
+    ...(T3_CONNECT_INCLUDED ? [DEFAULT_HOSTED_APP_URL] : []),
   ],
   config: { initialRouteName: "Home" },
   filter: (url: string) =>
