@@ -1,3 +1,4 @@
+import { readReceipt, receipt } from "./memory/receipt.ts";
 import { makeCore } from "./core.ts";
 import type { Memory } from "./memory/store.ts";
 import { sharedContext } from "./memory/schema.ts";
@@ -64,7 +65,22 @@ export const makeChat = Effect.fn("Chat.make")(function* (
     ORDER BY seq`;
   const history = Effect.fn("Chat.history")(function* (id: string) {
     const { persona, core_id } = yield* session(id);
-    return { id, core_id, persona_id: persona.id, name: persona.name, turns: yield* turns(id) };
+
+    const rows = yield* sql<
+      Turn & { memory_receipt: string | null }
+    >`SELECT seq,request_id,user_text,assistant_text,state,error,actual_model,created_at,memory_receipt FROM turns WHERE conversation_id=${id} ORDER BY seq`;
+    return {
+      id,
+      core_id,
+      persona_id: persona.id,
+      name: persona.name,
+      turns: rows.map(({ memory_receipt: _, ...turn }) => turn),
+      memory_receipts: rows.map(({ seq, request_id, error, memory_receipt }) => ({
+        seq,
+        request_id,
+        ...readReceipt(error === "forgotten" ? null : memory_receipt),
+      })),
+    };
   });
   const begin = Effect.fn("Chat.begin")(function* (id: string, key: string, text: string) {
     const row = yield* session(id);
@@ -113,8 +129,17 @@ export const makeChat = Effect.fn("Chat.make")(function* (
       share,
     );
     if (extra) input.unshift({ role: "user", content: extra });
+
+    let persona = row.persona;
+    if (settings.memory?.analyze_with_model) {
+      const note =
+        "记忆处理在回复之后异步进行。涉及记忆变更时只能确认收到，不可声称已写入、更新、撤回或删除。以系统回执为准。";
+      if (chat.provider === "pi")
+        persona = { ...persona, instructions: persona.instructions + "\n" + note };
+      else input.unshift({ role: "developer", content: note });
+    }
     return {
-      persona: row.persona,
+      persona,
       input,
       scope,
       seq,
@@ -123,7 +148,13 @@ export const makeChat = Effect.fn("Chat.make")(function* (
   });
   const finish = Effect.fn("Chat.finish")(function* (id: string, key: string, result: Result) {
     const usage = result.usage ? yield* writeUsage(result.usage) : null;
-    yield* sql`UPDATE turns SET state=${result.error ? "failed" : "completed"},assistant_text=${result.text ?? null},
+
+    const skipped = result.error
+      ? "chat_failed"
+      : chat.provider !== "mock" && !result.usage
+        ? "unmetered"
+        : "disabled";
+    yield* sql`UPDATE turns SET memory_receipt=${receipt("skipped", "skipped", skipped)},state=${result.error ? "failed" : "completed"},assistant_text=${result.text ?? null},
       error=${result.error ?? null},response_id=${result.responseId ?? null},actual_model=${result.model ?? null},usage=${usage}
       WHERE conversation_id=${id} AND request_id=${key} AND state='pending'`;
   });

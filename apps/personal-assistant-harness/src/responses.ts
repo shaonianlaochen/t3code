@@ -63,7 +63,7 @@ export interface Result {
 }
 
 export interface Message {
-  readonly role: "user" | "assistant";
+  readonly role: "user" | "assistant" | "developer";
   readonly content: string;
 }
 

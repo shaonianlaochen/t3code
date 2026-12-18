@@ -135,6 +135,9 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
         if (!cols.some((c) => c.name === "support"))
           yield* sql`ALTER TABLE revisions ADD COLUMN support TEXT CHECK(support IS NULL OR json_valid(support))`;
       }
+      const turnFields = yield* sql<{ name: string }>`PRAGMA table_info(turns)`;
+      if (!turnFields.some((c) => c.name === "memory_receipt"))
+        yield* sql`ALTER TABLE turns ADD COLUMN memory_receipt TEXT CHECK(memory_receipt IS NULL OR json_valid(memory_receipt))`;
       yield* sql`PRAGMA user_version=6`;
       yield* sql`UPDATE turns SET state='interrupted',error='outcome_unknown' WHERE state='pending'`;
     }),

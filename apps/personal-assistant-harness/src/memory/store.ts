@@ -1,7 +1,8 @@
 import * as Semaphore from "effect/Semaphore";
 import type { ConversationSettings } from "../config.ts";
 import type { Result } from "../responses.ts";
-import { validateAnalysis } from "./semantic.ts";
+import { completed, receipt, readReceipt, type Action } from "./receipt.ts";
+import { assessAnalysis } from "./semantic.ts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
@@ -21,6 +22,7 @@ const encodeContext = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 const missing = () => new Failure({ status: 404, detail: "memory_not_found" });
 const conflict = () => new Failure({ status: 409, detail: "stale_memory" });
 interface Source {
+  memory_receipt: string | null;
   assistant_text: string | null;
   provider: string;
   model: string;
@@ -89,7 +91,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
   const record = Effect.fn("Memory.record")(function* (
     scope: string,
     x: Candidate,
-    origin?: { source: Source; proof: Grounded },
+    origin?: { source: Source; proof: Grounded; actions: Action[] },
     prior?: string,
   ) {
     const { value, kind } = x;
@@ -109,6 +111,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
         yield* sql`SELECT 1 FROM context_fences WHERE tag IN ${sql.in(tags)} AND through_seq>=${source.seq}`;
       if (late) {
         yield* sql`INSERT OR IGNORE INTO reflection_denials VALUES(${source.seq},${scope},'superseded_source')`;
+        origin?.actions.push("superseded_source");
         return;
       }
     }
@@ -117,8 +120,10 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
       if (!source) return yield* conflict();
       if (decision === "unknown_target" && x.denial && !vault.forgotten(scope, x, quote)) {
         // A later withdrawal may complete before the originating chat.
+        origin?.actions.push("withdrawal_fence");
         return { withdrawals };
       }
+      origin?.actions.push(decision);
       yield* sql`INSERT OR IGNORE INTO reflection_denials VALUES(${source.seq},${scope},${decision})`;
       return;
     }
@@ -127,18 +132,26 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
     const reflective = kind === "style" || kind === "interest";
     const key = factKey({ kind, slot, value });
     const tag = vault.tag(scope, key);
-    if (vault.forgotten(scope, { kind, slot, value }, quote, x.basis)) return;
+    if (vault.forgotten(scope, { kind, slot, value }, quote, x.basis)) {
+      origin?.actions.push("filtered");
+      return;
+    }
     if (source) {
       if (reflective) yield* expire(scope);
       const [stale] =
         yield* sql`SELECT 1 FROM context_fences WHERE tag=${tag} AND through_seq>=${source.seq}`;
-      if (stale && reflective) return;
+      if (stale && reflective) {
+        origin?.actions.push("superseded_source");
+        return;
+      }
       yield* link(source.seq, scope, key);
+      if (!reflective) for (const k of keys) yield* link(source.seq, scope, k);
       yield* sql`INSERT OR IGNORE INTO turn_links SELECT seq,${tag} FROM turn_links WHERE tag=${"pending:" + source.seq}`;
       const [newer] =
         yield* sql`SELECT 1 FROM claims c JOIN evidence e ON e.claim=c.id JOIN turns t ON t.conversation_id=e.conversation AND t.request_id=e.request
       WHERE c.scope=${scope} AND c.slot=${slot} AND t.seq>${source.seq} LIMIT 1`;
       if (newer) {
+        origin?.actions.push("superseded_source");
         yield* sql`INSERT OR IGNORE INTO reflection_denials VALUES(${source.seq},${scope},'superseded_source')`;
         return;
       }
@@ -197,6 +210,14 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
       if (proposed.length)
         yield* sql`INSERT INTO revisions(id,scope,claim,action) VALUES(${uuid()},${scope},${id},'proposed')`;
     }
+
+    if (reflective || action === "observe") origin?.actions.push("feedback");
+    else if (
+      (action === "dispute" && !affected.length) ||
+      (action === "support" && same?.state === "disputed")
+    )
+      origin?.actions.push("review");
+    else origin?.actions.push(action);
     return { id, withdrawals, invalidated: affected.length && !x.denial ? slot : undefined };
   });
   const remember = Effect.fn("Memory.remember")(function* (scope: string, x: Candidate) {
@@ -214,14 +235,14 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
   const next = Effect.fn("Memory.next")(function* (requested?: number) {
     yield* vault.guard;
     const [source] =
-      yield* sql<Source>`SELECT t.seq,t.user_text,t.created_at,t.conversation_id,t.request_id,
+      yield* sql<Source>`SELECT t.seq,t.user_text,t.created_at,t.memory_receipt,t.conversation_id,t.request_id,
        CASE WHEN NOT EXISTS (SELECT 1 FROM reflection_denials WHERE seq=t.seq AND reason='isolated_dependency') THEN t.assistant_text END assistant_text,c.persona ->> '$.id' scope,c.provider,c.model,c.effort,
        EXISTS(SELECT 1 FROM analysis_jobs a WHERE a.seq=t.seq) remote
        FROM dream_jobs j JOIN turns t ON j.seq=t.seq JOIN conversations c ON c.id=t.conversation_id
-       WHERE ${requested === undefined ? sql`1` : sql`j.seq=${requested}`} AND t.state='completed' AND (t.error IS NULL OR (t.error='forgotten' AND t.user_text<>'')) ORDER BY j.seq LIMIT 1`;
+       WHERE ${requested === undefined ? sql`1` : sql`j.seq=${requested}`} AND t.state='completed' AND t.memory_receipt ->> '$.actions[0]' IS NOT 'commit_failed' AND (t.error IS NULL OR (t.error='forgotten' AND t.user_text<>'')) ORDER BY j.seq LIMIT 1`;
     if (!source) {
       if (requested !== undefined) return;
-      yield* sql`DELETE FROM turn_links WHERE tag IN (SELECT 'pending:'||seq FROM dream_jobs)`;
+      yield* sql`DELETE FROM turn_links WHERE tag IN (SELECT 'pending:'||seq FROM dream_jobs JOIN turns USING(seq) WHERE error IS NOT NULL OR state!='completed')`;
       yield* sql`DELETE FROM dream_jobs WHERE seq IN (SELECT seq FROM turns WHERE error IS NOT NULL OR state!='completed')`;
       return;
     }
@@ -233,6 +254,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
     source: Source,
     items: Candidate[],
     reason?: string,
+    outcome?: string,
   ) {
     const { user_text: user, scope, seq } = source;
     const assistant = source.assistant_text ?? "";
@@ -252,6 +274,8 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
         if (bound.includes(undefined)) reason = "ambiguous_evidence";
         if (reason)
           yield* sql`INSERT OR IGNORE INTO reflection_denials VALUES(${seq},${scope},${reason})`;
+        const actions: Action[] = [];
+        if (reason === "ambiguous_evidence") actions.push(reason);
         const invalidated = new Set<string>();
         const withdrawals = new Set<string>();
         for (const group of bound)
@@ -259,14 +283,21 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
             if (proof.item.kind === "style" || proof.item.kind === "interest") {
               const [intact] =
                 yield* sql`SELECT 1 FROM turns WHERE seq=${seq} AND error IS NULL AND assistant_text=${assistant}`;
-              if (!intact) continue;
+              if (!intact) {
+                actions.push("filtered");
+                continue;
+              }
             }
-            const saved = yield* record(scope, proof.item, { source, proof });
+            const saved = yield* record(scope, proof.item, { source, proof, actions });
             for (const key of saved?.withdrawals ?? []) withdrawals.add(key);
             if (saved?.invalidated) invalidated.add(saved.invalidated);
           }
         const [slot, ...others] = [...invalidated, ...withdrawals];
         if (slot) yield* vault.record(scope, slot, "invalidate", others, source, [...withdrawals]);
+        const result = actions.length
+          ? completed(actions)
+          : (outcome ?? completed([reason ? "invalid_analysis" : "ignore"]));
+        yield* sql`UPDATE turns SET memory_receipt=${result} WHERE seq=${seq}`;
         yield* sql`DELETE FROM turn_links WHERE tag=${"pending:" + seq}`;
         yield* sql`DELETE FROM dream_jobs WHERE seq=${seq}`;
       }),
@@ -280,31 +311,62 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
     const assistant = source.assistant_text ?? "";
     let items: Candidate[] = [];
     let reason: string | undefined;
-    if (!seen && source.remote) {
-      if (
+
+    let outcome: string | undefined;
+    if (seen) outcome = source.memory_receipt ?? receipt("unknown", "unknown");
+    else if (source.remote) {
+      if (readReceipt(source.memory_receipt).analysis === "running") {
+        reason = "analysis_interrupted";
+        outcome = receipt("unknown", "unknown");
+      } else if (
         !analyze ||
         !personas.some((p) => p.id === scope) ||
         source.provider !== chat.provider ||
         source.model !== chat.model ||
         source.effort !== chat.effort
-      )
+      ) {
         reason = "analysis_not_authorized";
-      else {
+        outcome = receipt("skipped", "skipped", "analysis_not_authorized");
+      } else {
+        // Never reissue an external analysis after an interrupted commit.
+        const [claimed] =
+          yield* sql`UPDATE turns SET memory_receipt=${receipt("running", "pending")} WHERE seq=${seq} AND user_text=${user}
+          AND memory_receipt IS ${source.memory_receipt} AND EXISTS (SELECT 1 FROM dream_jobs WHERE seq=${seq}) RETURNING seq`;
+        if (!claimed) return true;
         const result = yield* analyze(seq, user, assistant);
-        if (!result.text || !result.usage) reason = result.error ?? "unmetered_analysis";
-        else {
-          const decision = validateAnalysis(result.text, user, assistant);
-          if (decision === "denied") reason = "protected_field";
-          else if (decision === "invalid") reason = "invalid_analysis";
+        if (result.error || !result.text || !result.usage) {
+          reason = result.error ?? "unmetered_analysis";
+          outcome =
+            reason === "limit_reached"
+              ? receipt("skipped", "skipped", "limit_reached")
+              : receipt("failed", "failed", "analysis_failed");
+        } else {
+          const decision = assessAnalysis(result.text, user, assistant);
+          if (decision === "denied" || decision === "invalid") {
+            reason = decision === "denied" ? "protected_field" : "invalid_analysis";
+            outcome = completed([decision === "denied" ? "protected_field" : "invalid_analysis"]);
+          } else if (typeof decision === "string") {
+            if (decision === "unverified_withdrawal") reason = decision;
+            outcome = completed([decision]);
+          } else if (!decision.length) outcome = completed(["filtered"]);
           else items = decision;
         }
       }
-    } else if (!seen && source.provider === "mock") {
+    } else if (source.provider === "mock") {
       const signal = feedback(user);
-      if (signal === "denied") reason = "protected_field";
-      else items = signal ? [signal] : extract(user);
-    }
-    yield* commitAnalysis(source, items, reason);
+      if (signal === "denied") {
+        reason = "protected_field";
+        outcome = completed(["protected_field"]);
+      } else items = signal ? [signal] : extract(user);
+    } else outcome = receipt("skipped", "skipped", "analysis_not_authorized");
+    const analysis = outcome ? readReceipt(outcome).analysis : "completed";
+    yield* commitAnalysis(source, items, reason, outcome).pipe(
+      Effect.tapError(
+        () => sql`UPDATE turns SET memory_receipt=${receipt(analysis, "failed", "commit_failed")}
+        WHERE seq=${seq} AND EXISTS(SELECT 1 FROM dream_jobs WHERE seq=${seq})
+        AND memory_receipt ->> '$.status'='pending'`,
+      ),
+    );
     return true;
   });
   // Serialize durable jobs without holding the SQLite writer while awaiting inference.
@@ -312,7 +374,8 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
   const drain = mutex.withPermits(1)(
     Effect.gen(function* () {
       while (yield* consolidate) yield* Effect.yieldNow;
-      return { pending: 0 };
+      const [row] = yield* sql<{ pending: number }>`SELECT count(*) pending FROM dream_jobs`;
+      return { pending: row!.pending };
     }),
   );
   const wake = yield* Queue.dropping<void>(1);
@@ -332,6 +395,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
   const notify = Queue.offer(wake, undefined);
   const enqueue = Effect.fn("Memory.enqueue")(function* (scope: string, seq: number) {
     if (!analyze && chat.provider !== "mock") return;
+    yield* sql`UPDATE turns SET memory_receipt=${receipt("pending", "pending")} WHERE seq=${seq}`;
     yield* sql`INSERT OR IGNORE INTO dream_jobs VALUES(${seq},${scope})`;
     if (analyze) {
       yield* sql`INSERT INTO analysis_jobs VALUES(${seq})`;

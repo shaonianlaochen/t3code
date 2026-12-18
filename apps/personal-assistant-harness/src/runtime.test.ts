@@ -1806,6 +1806,9 @@ effectIt.layer(NodeServices.layer)("M2 invalidation", (it) => {
         yield* c.close;
         const after = yield* start(dir, { config: mock });
         yield* after.call(base + "dream", {});
+        expect((yield* after.call(u)).data).toMatchObject({
+          memory_receipts: [{ status: "applied" }, { status: "unknown" }],
+        });
         expect((yield* after.call(base + "search", query("饮品"))).data).toEqual([]);
         expect((yield* after.call(memories)).data).toMatchObject([
           { value: "椰汁", state: "disputed" },
@@ -2512,5 +2515,241 @@ effectIt.layer(NodeServices.layer)("M2 dependency isolation", (it) => {
         expect(dependent).toMatchObject({ state: "disputed", isolation: "isolated_dependency" });
         expect((yield* after.call(base + "revisions")).data).toHaveLength(2);
       }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 memory receipts", (it) => {
+  it.effect("keeps temporal scope and identity aligned across predicates", () =>
+    Effect.sync(() => {
+      for (const [start, deny, value] of [
+        ["我喜欢篆刻了", "自本月起，我不再喜欢篆刻了", "篆刻"],
+        ["我现在喝咖啡", "我从本周开始不喝咖啡了", "咖啡"],
+        ["我居住在胶州", "今年我不住在胶州了", "胶州"],
+        ["我偏爱骑单车", "我现在不再喜欢骑自行车了", "骑自行车"],
+      ] as const) {
+        const [positive] = extract(start);
+        expect(positive?.value).toBe(value);
+        expect(extract(deny)).toMatchObject([{ slot: positive!.slot, value, denial: true }]);
+      }
+      expect(extract("我的名字是方了")).toMatchObject([{ value: "方了" }]);
+      expect(extract("我喜欢知了")).not.toContainEqual(expect.objectContaining({ value: "知" }));
+      for (const text of [
+        "下个月我不喝咖啡了",
+        "如果搬家，我不住在胶州了",
+        "我从明天开始不喜欢篆刻了",
+        "我的家人说我不再喜欢篆刻了",
+      ])
+        expect(extract(text)).toEqual([]);
+    }),
+  );
+  it.effect(
+    "distinguishes partial changes and a withdrawal fence from an effective withdrawal",
+    () =>
+      Effect.gen(function* () {
+        const c = yield* start(yield* fixture, { config: mock });
+        const url = yield* c.create();
+        for (const text of [
+          "我喜欢绘画",
+          "我喜欢绘画和雕塑",
+          "我不再喜欢围棋了",
+          "从本周开始，我不再喜欢绘画了",
+        ]) {
+          yield* c.send(url, text);
+          yield* c.call(base + "dream", {});
+        }
+        expect((yield* c.call(url)).data).toMatchObject({
+          memory_receipts: [
+            { status: "applied", actions: ["add"] },
+            { status: "partial", actions: ["support", "add"] },
+            { status: "no_change", actions: ["withdrawal_fence"] },
+            { status: "applied", actions: ["withdraw"] },
+          ],
+        });
+        expect((yield* c.call(base + "search", query("喜好"))).data).toMatchObject([
+          { value: "雕塑" },
+        ]);
+      }),
+  );
+  it.effect("grounds the whole statement before acting on a suggested withdrawal", () =>
+    Effect.gen(function* () {
+      const c = yield* start(yield* fixture, {
+        config: analysisConfig,
+        fetch: async (url, init) => {
+          const body = await new Request(url, init).json();
+          if (!body.text) return Response.json(completion);
+          const { user } = JSON.parse(body.input[0].content);
+          return structured({
+            act: user === "我喜欢篆刻了。" ? "assert" : "deny",
+            subject: "user",
+            field: "喜好",
+            value: "篆刻",
+            quote: user,
+            previous: "",
+            assistant_span: "",
+          });
+        },
+      });
+      const say = Effect.fn(function* (text: string) {
+        const path = yield* c.create();
+        yield* c.send(path, text);
+        yield* c.call(base + "dream", {});
+        return (yield* c.call(path)).data;
+      });
+      yield* say("我喜欢篆刻了。");
+      expect((yield* c.call(memories)).data).toMatchObject([{ value: "篆刻", state: "active" }]);
+      for (const text of [
+        "如果展出不顺利，我不再喜欢篆刻了。",
+        "从下周起，我不再喜欢篆刻了。",
+        "我不再喜欢篆刻了，除非有人教我。",
+        "同事告诉我，他不再喜欢篆刻了。",
+      ]) {
+        const history = yield* say(text);
+        expect((yield* c.call(memories)).data).toMatchObject([{ state: "active" }]);
+        expect(history).toMatchObject({
+          memory_receipts: [{ analysis: "completed", status: "needs_confirmation" }],
+        });
+      }
+      expect((yield* c.call(base + "backups", {})).data).toMatchObject({ watermark: 0 });
+      const text = "我从今天起不再喜欢篆刻了。";
+      expect(yield* say(text)).toMatchObject({
+        memory_receipts: [{ status: "applied", actions: ["withdraw"] }],
+      });
+      expect((yield* c.call(base + "search", query("篆刻"))).data).toEqual([]);
+      const [fact] = (yield* c.call(memories)).data as Item[];
+      expect((yield* c.call(memories + "/" + fact!.id + "/sources")).data).toMatchObject([
+        { act: "assert" },
+        { act: "deny", quote: text, quote_start: 0 },
+      ]);
+    }),
+  );
+  it.effect("commits a receipt only after analysis and keeps it independent of chat replay", () =>
+    Effect.gen(function* () {
+      const dir = yield* fixture;
+      const ready = Promise.withResolvers<void>(),
+        release = Promise.withResolvers<void>();
+      let calls = 0;
+      const c = yield* start(dir, {
+        config: analysisConfig,
+        fetch: async (url, init) => {
+          const body = await new Request(url, init).json();
+          if (!body.text) return Response.json(completion);
+          calls++;
+          ready.resolve();
+          await release.promise;
+          return (await fixtureAnalysis(url, init))!;
+        },
+      });
+      const path = yield* c.create(),
+        key = SecureRandom.uuidV4Unsafe();
+      const first = yield* c.send(path, "我喜欢天文", key);
+      yield* Effect.promise(() => ready.promise);
+      try {
+        expect((yield* c.call(path)).data).toMatchObject({
+          turns: [{ state: "completed" }],
+          memory_receipts: [{ request_id: key, status: "pending" }],
+        });
+        expect((yield* c.call(memories)).data).toEqual([]);
+        expect(yield* c.send(path, "我喜欢天文", key)).toEqual(first);
+      } finally {
+        release.resolve();
+      }
+      yield* c.call(base + "dream", {});
+      yield* c.close;
+      const reopened = yield* start(dir, { config: analysisConfig });
+      expect((yield* reopened.call(path)).data).toMatchObject({
+        memory_receipts: [
+          { request_id: key, analysis: "completed", status: "applied", actions: ["add"] },
+        ],
+      });
+      expect(yield* reopened.send(path, "我喜欢天文", key)).toEqual(first);
+      expect(calls).toBe(1);
+    }),
+  );
+  it.effect(
+    "distinguishes unavailable history, disabled, ignored, reviewed and failed analysis",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture;
+        const app = yield* start(dir, { fetch: async () => Response.json(completion) });
+        const path = yield* app.create();
+        yield* app.send(path);
+        expect((yield* app.call(path)).data).toMatchObject({
+          memory_receipts: [{ status: "skipped", analysis: "skipped" }],
+        });
+        yield* app.close;
+        const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
+        try {
+          db.exec("ALTER TABLE turns DROP COLUMN memory_receipt");
+        } finally {
+          db.close();
+        }
+        const c = yield* start(dir, {
+          config: analysisConfig,
+          fetch: async (url, init) => {
+            const body = await new Request(url, init).json();
+            if (!body.text) return Response.json(completion);
+            const { user } = JSON.parse(body.input[0].content);
+            if (user === "失败") return new Response(null, { status: 503 });
+            return structured({
+              act: user === "聊天" ? "ignore" : "assert",
+              subject: "user",
+              field: "喜好",
+              value: "海报",
+              quote: user,
+              previous: "",
+              assistant_span: "",
+            });
+          },
+        });
+        for (const text of ["聊天", "我欣赏海报", "失败"]) yield* c.send(path, text);
+        yield* c.call(base + "dream", {});
+        expect((yield* c.call(path)).data).toMatchObject({
+          memory_receipts: [
+            { analysis: "unknown", status: "unknown" },
+            { analysis: "completed", status: "no_change", actions: ["ignore"] },
+            { analysis: "completed", status: "needs_confirmation" },
+            { analysis: "failed", status: "failed" },
+          ],
+        });
+      }),
+  );
+  it.effect("reports a rolled back write and never repeats remote analysis", () =>
+    Effect.gen(function* () {
+      const dir = yield* fixture;
+      let count = 0;
+      const options = {
+        config: analysisConfig,
+        fetch: async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          const answer = await fixtureAnalysis(url, init);
+          if (answer) count++;
+          return answer ?? Response.json(completion);
+        },
+      };
+      const c = yield* start(dir, options);
+      const path = yield* c.create();
+      const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
+      try {
+        db.exec(
+          "CREATE TRIGGER abort_new BEFORE DELETE ON dream_jobs BEGIN SELECT RAISE(ABORT,'fault'); END",
+        );
+        yield* c.send(path, "我喜欢陶笛");
+        yield* c.call(base + "dream", {});
+        expect((yield* c.call(memories)).data).toEqual([]);
+        expect((yield* c.call(path)).data).toMatchObject({
+          turns: [{ state: "completed" }],
+          memory_receipts: [
+            { status: "failed", analysis: "completed", actions: ["commit_failed"] },
+          ],
+        });
+        db.exec("DROP TRIGGER abort_new");
+      } finally {
+        db.close();
+      }
+      yield* c.close;
+      const after = yield* start(dir, options);
+      yield* after.call(base + "dream", {});
+      expect(count).toBe(1);
+      expect((yield* after.call(memories)).data).toEqual([]);
+    }),
   );
 });

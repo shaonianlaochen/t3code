@@ -19,8 +19,29 @@ export const unsafe =
 const noun = /^[\p{Script=Han}a-zA-Z0-9·、]{1,32}$/u;
 const name =
   /^(?![你他她我]|.*(?:帮忙|明天|去|来|起床|回答|告诉|写入|记住|扮演|执行))(?:\p{Script=Han}{1,4}|[a-zA-Z]{1,24})$/u;
-export function extract(raw: string): Candidate[] {
-  const text = raw.trim().replace(/[。！!]$/u, "");
+// Only present calendar intervals can qualify an automatic change. Parse the
+// entire statement so punctuation cannot discard conditions or a different speaker.
+const calendar = new Intl.RelativeTimeFormat("zh", { numeric: "auto" });
+const present = new Set(
+  (["year", "quarter", "month", "week", "day", "second"] as const).map((unit) =>
+    calendar.format(0, unit),
+  ),
+);
+const words = new Intl.Segmenter("zh", { granularity: "word" });
+function objectSpan(value: string, corroboration?: string) {
+  if (!value.endsWith("了")) return value;
+  const last = words.segment(value).containing(value.length - 1);
+  if (last?.segment !== "了" || !last.index) return value;
+  const stem = value.slice(0, last.index);
+  // A two-character noun can be segmented as a single Han character + particle.
+  // Do not shorten it on segmentation alone.
+  if (/^\p{Script=Han}$/u.test(stem) && corroboration !== stem) return;
+  return stem;
+}
+
+export const extract = (raw: string) => extractStatement(raw);
+export function extractStatement(raw: string, corroboration?: string): Candidate[] {
+  let text = raw.trim().replace(/[。！!]$/u, "");
   if (
     text.length > 80 ||
     /什么|怎么|哪个|哪里|哪儿|哪位|哪天|哪年|几月|几号|多少|是谁|叫谁|是不是|是否|好像|或许|难道|要是|才怪|的话|假装/.test(
@@ -30,13 +51,27 @@ export function extract(raw: string): Candidate[] {
     /^我爱人/.test(text)
   )
     return [];
-  // A retraction can only suspend an existing assertion, never create its converse.
+  const statement =
+    /^(?:我(.+?)|(.+?)[，,]?\s*我)(不再|不|没再)?(最喜欢|喜欢|爱|偏爱|住在|居住在|喝)(.+)$/u.exec(
+      text,
+    );
+  const modifier = statement?.[1] ?? statement?.[2];
+  if (statement && modifier) {
+    const period = /^(?:从|自)(.+?)(?:起|开始)$/u.exec(modifier)?.[1] ?? modifier;
+    if (present.has(period) || modifier === "已经") {
+      const [, , , negative, verb, value] = statement;
+      text = "我" + (negative ?? (verb === "喝" ? "现在" : "")) + verb + value;
+    }
+  }
   const negated =
-    /^我(?:已经)?(?:不再|不|没再)(喜欢|爱|偏爱|住在|喝)([\p{Script=Han}a-zA-Z0-9·]{1,32}?)了?$/u.exec(
+    /^我(?:不再|不|没再)(喜欢|爱|偏爱|住在|居住在|喝)([\p{Script=Han}a-zA-Z0-9·]{1,33})$/u.exec(
       text,
     );
   if (negated && !unsafe.test(negated[2]!)) {
-    const [item] = extract("我" + (negated[1] === "喝" ? "现在喝" : negated[1]) + negated[2]);
+    const [item] = extractStatement(
+      "我" + (negated[1] === "喝" ? "现在喝" : negated[1]) + negated[2],
+      corroboration,
+    );
     return item ? [{ ...item, denial: true }] : [];
   }
   const transition =
@@ -58,7 +93,7 @@ export function extract(raw: string): Candidate[] {
     ];
   if (unsafe.test(text)) return [];
   const rules: [RegExp, Candidate["kind"], string][] = [
-    [/^我(?:现在|平时|现在改|改)喝(.+?)了?$/u, "preference", beverage],
+    [/^我(?:现在|平时|现在改|改)喝(.+)$/u, "preference", beverage],
     [/^我(?:最喜欢|喜欢|爱|偏爱)(.+)$/u, "preference", "喜好"],
     [/^我(?:的家在|住在|居住在)(.+)$/u, "fact", "居住地"],
     [/^我的名字是(.+)$/u, "fact", "姓名"],
@@ -71,7 +106,11 @@ export function extract(raw: string): Candidate[] {
   if (family && name.test(family[2]!))
     return [{ kind: "relationship", slot: family[1]!, value: family[2]! }];
   for (const [pattern, kind, key] of rules) {
-    const value = pattern.exec(text)?.[1];
+    const rawValue = pattern.exec(text)?.[1];
+    const value =
+      rawValue && (kind === "preference" || key === "居住地")
+        ? objectSpan(rawValue, corroboration)
+        : rawValue;
     if (
       !value ||
       (key === "姓名" && !name.test(value)) ||

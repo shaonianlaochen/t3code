@@ -450,6 +450,7 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
               if (!entry.withdrawals?.includes(hash))
                 yield* sql`INSERT OR REPLACE INTO context_fences VALUES(${hash},(SELECT coalesce(max(seq),0) FROM turns))`;
             yield* sql`DELETE FROM turn_links WHERE tag=${"pending:" + entry.source}`;
+            yield* sql`UPDATE turns SET memory_receipt=NULL WHERE seq=${entry.source!}`;
             yield* sql`DELETE FROM dream_jobs WHERE scope=${scope} AND seq=${entry.source!}`;
             yield* apply(entry, i + 1);
           }),

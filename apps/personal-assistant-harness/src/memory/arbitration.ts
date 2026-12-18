@@ -33,7 +33,7 @@ export function adjudicate(
     const affected = [...matches.filter((c) => c.state === "active"), ...aggregates(x.value)];
     if (!affected.length) return "unknown_target";
     if (affected.some((c) => c.origin === "confirmed")) return "confirmed_target";
-    return { action: "withdraw", slot: x.slot, same: affected[0]!, affected };
+    return { action: "withdraw" as const, slot: x.slot, same: affected[0]!, affected };
   }
   const targets = prior
     ? rows.filter((c) => c.id === prior)
@@ -63,7 +63,7 @@ export function adjudicate(
     return "ambiguous_target";
   const same = manual ? undefined : matches[0];
   if (!manual && !same && existing.some((c) => c.origin === "confirmed")) return "confirmed_target";
-  const action = same
+  const action: "support" | "observe" | "replace" | "dispute" | "add" = same
     ? "support"
     : reflective
       ? "observe"
@@ -91,5 +91,5 @@ export function adjudicate(
     affected,
     historical,
     prior: target?.id ?? existing.find((c) => c.state === "active")?.id ?? null,
-  };
+  } as const;
 }
