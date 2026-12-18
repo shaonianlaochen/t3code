@@ -9,7 +9,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 import { runMigrations } from "../src/persistence/Migrations.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -660,7 +663,149 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
   );
 });
 
+it.live("offline history rejects extra CLI arguments without echoing paths", () =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const path = yield* Path.Path;
+    const marker = "/synthetic-history-fixture/extra";
+    const child = yield* spawner.spawn(
+      ChildProcess.make(process.execPath, [
+        path.join(import.meta.dirname, "migrate-history.ts"),
+        "--mode",
+        "preview",
+        "--source",
+        "snapshot",
+        "--target",
+        "new",
+        marker,
+      ]),
+    );
+    const [out, err, code] = yield* Effect.all(
+      [
+        child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+        child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+        child.exitCode,
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.notEqual(Number(code), 0);
+    assert.isTrue(err.includes("Invalid history import arguments"));
+    assert.isFalse((out + err).includes(marker));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("offline history", (it) => {
+  it.effect("rejects sensitive nested fields, broken parents and unrecognized events", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const db = yield* createFixtureSource(path.join(root, "old"));
+      const request = {
+        mode: "preview",
+        source: path.dirname(db),
+        target: path.join(root, "new"),
+      } as const;
+      const reasons: string[] = [];
+      const check = Effect.fn("checkHistoryRejection")(function* (
+        change: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError>,
+      ) {
+        yield* withDatabase(db, Effect.flatMap(SqlClient.SqlClient, change));
+        reasons.push(
+          yield* migrateHistory(request).pipe(
+            Effect.match({ onFailure: (e) => e.reason, onSuccess: () => "accepted" }),
+          ),
+        );
+      });
+      for (const key of ["credential", "bearerToken", "secretRef"]) {
+        const value = JSON.stringify({ nested: [{ [key]: "synthetic-marker" }] });
+        yield* check((sql) => sql`UPDATE orchestration_events SET metadata_json=${value}`);
+      }
+      yield* check(
+        (sql) => sql`UPDATE orchestration_events SET metadata_json='{}',event_type='unknown.kind'`,
+      );
+      yield* check(
+        (sql) =>
+          sql`UPDATE orchestration_events SET event_type='thread.created',application_event_version=3`,
+      );
+      yield* check((sql) =>
+        Effect.gen(function* () {
+          yield* sql`UPDATE orchestration_events SET application_event_version=2`;
+          yield* sql`INSERT INTO orchestration_v2_events(event_id,thread_id,event_type,occurred_at,payload_json)
+          VALUES ('old-event','fork-thread','unknown.kind','1','{}')`;
+        }),
+      );
+      yield* check((sql) =>
+        Effect.gen(function* () {
+          yield* sql`DELETE FROM orchestration_v2_events`;
+          yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.lineage.parentThreadId','absent') WHERE thread_id='fork-thread'`;
+        }),
+      );
+      assert.deepStrictEqual(reasons, [
+        "sensitive history",
+        "sensitive history",
+        "sensitive history",
+        "unsupported event",
+        "unsupported event",
+        "unsupported event",
+        "references",
+      ]);
+      assert.deepStrictEqual(yield* fs.readDirectory(root), ["old"]);
+    }),
+  );
+
+  it.effect("requires answer files and indexes legacy transcripts before a V2 shell exists", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const db = yield* createFixtureSource(path.join(root, "old"));
+      const source = path.dirname(db);
+      const target = path.join(root, "new");
+      const request = { mode: "preview", source, target } as const;
+      yield* withDatabase(
+        db,
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO orchestration_events
+          (event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json, application_event_version)
+          VALUES ('first','project','project-kept',0,'project.created','1','server','{}','{}',2),
+            ('second','thread','older',0,'thread.message-sent','2','user','{}','{}',1)`;
+          yield* sql`INSERT INTO projection_threads(thread_id,project_id,title,model_selection_json,runtime_mode,created_at,updated_at)
+           VALUES('older','project-kept','older','{}','full-access','1','1')`;
+          yield* sql`INSERT INTO projection_thread_messages(message_id,thread_id,role,text,is_streaming,created_at,updated_at)
+           VALUES('early','older','user','unmigrated history',0,'1','1')`;
+          yield* sql`INSERT INTO orchestration_v2_projection_turn_items(turn_item_id,thread_id,run_id,ordinal,type,status,updated_at,payload_json)
+          VALUES('answer','running-thread','run-running-thread',3,'user_input_request','completed','1',
+          '{"questionAnswer":{"requestId":"q","answers":{},"attachmentsByQuestionId":{"a":[],"b":[{"name":"proof.txt","type":"file","id":"proof","sizeBytes":4,"mimeType":"text/plain"}]}}}')`;
+        }),
+      );
+      const missing = yield* migrateHistory(request).pipe(
+        Effect.match({ onFailure: (e) => e.reason, onSuccess: () => "accepted" }),
+      );
+      assert.strictEqual(missing, "missing, extra or changed attachment");
+      yield* fs.makeDirectory(path.join(source, "attachments"));
+      yield* fs.writeFileString(path.join(source, "attachments", "proof.txt"), "body");
+      const preview = yield* migrateHistory(request);
+      if (!preview.summary) assert.fail("missing preview");
+      assert.strictEqual(preview.summary.pendingTranscripts, 1);
+      assert.strictEqual(preview.summary.attachments, 1);
+      yield* migrateHistory({ ...request, mode: "import", receipt: preview.receipt });
+      const archive = path.join(target, "history", "history.sqlite");
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM history_legacy_search s JOIN projection_thread_messages m ON m.rowid=s.rowid
+           WHERE history_legacy_search MATCH 'unmigrated' AND m.thread_id='older'`,
+          1,
+        );
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id='older'`,
+          0,
+        );
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: archive, readonly: true })));
+    }),
+  );
   it.effect(
     "retains history and committed WAL data without creating a live database or restoring old work",
     () =>
@@ -699,6 +844,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("offline history", (
         const preview = yield* migrateHistory({ mode: "preview", source, target });
         assert.isFalse(yield* fs.exists(target));
         assert.isFalse(yield* fs.exists(db + "-shm"));
+        assert.strictEqual(preview.summary?.pendingTranscripts, 1);
         assert.isFalse(JSON.stringify(preview).includes("synthetic-excluded-marker"));
         const request = { mode: "import", source, target, receipt: preview.receipt } as const;
         const imported = yield* migrateHistory(request);
@@ -721,6 +867,10 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("offline history", (
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           assert.lengthOf(yield* sql`SELECT 1 FROM history_activity`, 3);
+          assert.lengthOf(
+            yield* sql`SELECT 1 FROM history_legacy_search WHERE history_legacy_search MATCH 'lazy'`,
+            1,
+          );
           assert.lengthOf(
             yield* sql`SELECT 1 FROM projection_thread_messages WHERE text='lazy history'`,
             1,

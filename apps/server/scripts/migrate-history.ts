@@ -79,7 +79,7 @@ const batch = Effect.fn("History.batch")(function* (source: string) {
       return { file, ...(yield* fingerprint(path.join(source, file))) };
     }),
   );
-  return { entries, id: yield* digest(["history-v1", entries]) };
+  return { entries, id: yield* digest(["history-v2", entries]) };
 });
 
 const outputDigest = Effect.fn("History.outputDigest")(function* (target: string, id: string) {
@@ -246,8 +246,13 @@ const command = Command.make(
 );
 
 if (import.meta.main) {
-  Command.run(command, { version: "0.0.0" }).pipe(
+  Command.run(command, { version: "0.0.0", renderErrors: false }).pipe(
+    Effect.tapError((error) =>
+      Console.error(
+        isHistoryImportError(error) ? error.reason : "Invalid history import arguments",
+      ),
+    ),
     Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
-    NodeRuntime.runMain,
+    NodeRuntime.runMain({ disableErrorReporting: true }),
   );
 }

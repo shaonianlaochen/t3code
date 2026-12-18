@@ -2,7 +2,12 @@ import * as SqlMessageStorage from "effect/cluster/SqlMessageStorage";
 import * as SqlRunnerStorage from "effect/cluster/SqlRunnerStorage";
 import * as Layer from "effect/Layer";
 import * as Equal from "effect/Equal";
-import { ChatAttachment } from "@t3tools/contracts";
+import {
+  ApplicationProjectEvent,
+  ChatAttachment,
+  isKnownOrchestrationV2EventType,
+  UserInputAttachments,
+} from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -10,6 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeURL from "node:url";
 
 import { attachmentRelativePath } from "../src/attachmentStore.ts";
+import { pendingLegacyThreads } from "../src/orchestration-v2/legacy/pendingLegacyThreads.ts";
 import { rebuildMessageSearch } from "../src/orchestration-v2/messageSearchIndex.ts";
 import { migrationManifest, runMigrations } from "../src/persistence/Migrations.ts";
 
@@ -42,6 +48,41 @@ const historyTables = [
   "orchestration_v2_projection_context_handoffs",
   "orchestration_v2_projection_context_transfers",
 ] as const;
+
+// V1 no longer has a runtime decoder. Only accept events understood by the legacy migrations.
+const legacyThreadEvents = new Set([
+  "thread.created",
+  "thread.meta-updated",
+  "thread.turn-start-requested",
+  "thread.session-set",
+  "thread.message-sent",
+  "thread.turn-interrupt-requested",
+  "thread.turn-diff-completed",
+  "thread.reverted",
+  "thread.activity-appended",
+  "thread.approval-response-requested",
+  "thread.settled",
+]);
+const projectEvents = new Set<string>(
+  ApplicationProjectEvent.members.map((member) => member.fields.type.literal),
+);
+
+const checkEvents = Effect.fn("HistorySnapshot.checkEvents")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const kinds = yield* sql<{ kind: string; version: number; type: string }>`
+    SELECT aggregate_kind AS kind, application_event_version AS version, event_type AS type FROM src.orchestration_events
+    UNION SELECT 'thread', 2, event_type FROM src.orchestration_v2_events`;
+  for (const { kind, version, type } of kinds) {
+    if (version !== 1 && version !== 2) return yield* reject("unsupported event");
+    if (kind === "project" && projectEvents.has(type)) continue;
+    if (
+      kind === "thread" &&
+      (version === 2 ? isKnownOrchestrationV2EventType(type) : legacyThreadEvents.has(type))
+    )
+      continue;
+    return yield* reject("unsupported event");
+  }
+});
 
 const checkInput = Effect.fn("HistorySnapshot.checkInput")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -88,6 +129,12 @@ const checkInput = Effect.fn("HistorySnapshot.checkInput")(function* () {
     WHERE json_extract(t.payload_json,'$.lineage.rootThreadId') IS NOT NULL AND NOT EXISTS(
         SELECT 1 FROM src.orchestration_v2_projection_threads r
         WHERE r.thread_id=json_extract(t.payload_json,'$.lineage.rootThreadId'))
+    UNION ALL SELECT 1 FROM src.orchestration_v2_projection_threads t
+    WHERE json_extract(t.payload_json,'$.lineage.parentThreadId') IS NOT NULL AND NOT EXISTS(
+        SELECT 1 FROM src.orchestration_v2_projection_threads p
+        WHERE p.thread_id=json_extract(t.payload_json,'$.lineage.parentThreadId'))
+    UNION ALL SELECT 1 FROM src.projection_threads t
+    WHERE NOT EXISTS (SELECT 1 FROM src.projection_projects p WHERE p.project_id=t.project_id)
     UNION ALL SELECT 1 FROM src.orchestration_v2_legacy_imports l
     WHERE l.transcript_imported_at IS NULL AND NOT EXISTS (
       SELECT 1 FROM src.projection_threads v WHERE v.thread_id=l.thread_id)
@@ -108,7 +155,7 @@ const checkPayloads = Effect.fn("HistorySnapshot.checkPayloads")(function* () {
       if (
         (yield* sql`SELECT 1 FROM src.${sql(table)} AS row, json_tree(row.${sql(name)}) AS field
         WHERE lower(replace(replace(field.key,'_',''),'-','')) IN
-         ('authorization','accesstoken','refreshtoken','idtoken','token','secret','clientsecret','password','apikey','privatekey','cookie','setcookie','webhooksecret','webhooktoken')
+         ('credential','credentials','bearertoken','secretref','authorization','accesstoken','refreshtoken','idtoken','token','secret','clientsecret','password','apikey','privatekey','cookie','setcookie','webhooksecret','webhooktoken')
          OR (field.type='text' AND (lower(field.value) LIKE '%bearer %' OR field.value LIKE '%PRIVATE KEY-----%'))
         LIMIT 1`).length
       )
@@ -121,6 +168,8 @@ const decodeAttachments = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(ChatAttachment)),
 );
 
+const decodeAnswers = Schema.decodeUnknownEffect(Schema.fromJsonString(UserInputAttachments));
+
 const referencedFiles = Effect.fn("HistorySnapshot.referencedFiles")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const files = new Map<string, number>();
@@ -128,13 +177,22 @@ const referencedFiles = Effect.fn("HistorySnapshot.referencedFiles")(function* (
     SELECT json_extract(payload_json,'$.attachments') AS attachments
     FROM src.orchestration_v2_projection_messages WHERE json_extract(payload_json,'$.attachments') IS NOT NULL
     UNION ALL SELECT attachments_json FROM src.projection_thread_messages WHERE attachments_json IS NOT NULL`;
-  for (const row of rows) {
-    for (const item of yield* decodeAttachments(row.attachments)) {
+  const answers = yield* sql<{ attachments: string }>`
+    SELECT json_extract(payload_json,'$.questionAnswer.attachmentsByQuestionId') AS attachments
+    FROM src.orchestration_v2_projection_turn_items
+    WHERE type='user_input_request' AND json_extract(payload_json,'$.questionAnswer') IS NOT NULL`;
+  const record = Effect.fnUntraced(function* (items: ReadonlyArray<ChatAttachment>) {
+    for (const item of items) {
       const name = attachmentRelativePath(item);
       if (!name || (files.has(name) && files.get(name) !== item.sizeBytes))
         return yield* reject("attachment");
       files.set(name, item.sizeBytes);
     }
+  });
+  for (const row of rows) yield* record(yield* decodeAttachments(row.attachments));
+  for (const row of answers) {
+    const groups = yield* decodeAnswers(row.attachments);
+    for (const items of Object.values(groups)) yield* record(items);
   }
   return files;
 });
@@ -164,6 +222,7 @@ export const buildHistory = Effect.fn("HistorySnapshot.build")(function* (
         return yield* reject("incomplete WAL");
     }
     yield* checkInput();
+    yield* checkEvents();
     yield* checkPayloads();
     const attachments = yield* referencedFiles();
     const counts: Record<string, number> = {};
@@ -193,6 +252,14 @@ export const buildHistory = Effect.fn("HistorySnapshot.build")(function* (
             return yield* reject("history");
         }
         yield* rebuildMessageSearch(sql);
+        // V1 rowids belong to a different table. Never synthesize V2 threads or replay old events for search.
+        yield* sql`CREATE VIRTUAL TABLE history_legacy_search USING fts5(
+          text, content='', tokenize='trigram remove_diacritics 1'
+        )`;
+        yield* sql`INSERT INTO history_legacy_search(rowid,text)
+          SELECT m.rowid,m.text FROM projection_thread_messages m
+          WHERE m.thread_id IN (${pendingLegacyThreads(sql)})
+            AND m.role IN ('user','assistant') AND m.is_streaming=0`;
       }),
     );
     const [integrity] = yield* sql<{ integrity_check: string }>`PRAGMA main.integrity_check`;
@@ -205,7 +272,7 @@ export const buildHistory = Effect.fn("HistorySnapshot.build")(function* (
       externalRoots: number;
     }>`
       SELECT (SELECT count(*) FROM history_activity) activity, (SELECT count(DISTINCT workspace_root) FROM projection_projects) externalRoots,(SELECT count(DISTINCT provider_instance_id) FROM orchestration_v2_projection_threads) instances,
-        (SELECT count(*) FROM orchestration_v2_legacy_imports WHERE transcript_imported_at IS NULL) pendingTranscripts`;
+        (SELECT count(*) FROM (${pendingLegacyThreads(sql)})) pendingTranscripts`;
     yield* sql`DETACH DATABASE src`;
     // The archive must open read-only without creating -shm or -wal files.
     yield* sql`PRAGMA journal_mode = DELETE`;

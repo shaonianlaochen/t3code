@@ -54,7 +54,8 @@ existing environment, pair explicitly with its original server.
 
 Supply a detached directory containing only the current V2 database
 (`statev2.sqlite`, migration 120), its matching committed WAL if needed,
-and an optional `attachments` directory with exactly the referenced files.
+and an optional `attachments` directory with exactly the referenced files,
+including files submitted in answers to questions.
 Capture these together. Never strip sidecars from a running installation.
 Use fixtures without private data. The tool rejects known credential fields
 but cannot classify arbitrary message text or attachment contents. Do not
@@ -62,7 +63,9 @@ supply a home directory, settings, logs, credentials or live data.
 
 From the repository root, choose an absent target in an existing private
 directory. Keep both locations offline and under exclusive control throughout.
-Review the preview counts and use its receipt for the import.
+Review the preview counts and use its receipt for the import. Repeat the
+preview if the snapshot or import rules change. Unknown event types or
+versions stop the import, including legacy events outside the supported set.
 
 ```sh
 node apps/server/scripts/migrate-history.ts --mode preview --source "$SNAPSHOT" --target "$NEW_HOME"
@@ -75,6 +78,12 @@ read-only. Task, workflow and pending request summaries live in
 grants, provider sessions and secrets stay out. Historical paths and
 instance IDs are references only. Never rename the archive to
 `statev2.sqlite`. Keep the original snapshot.
+
+The preview's `pendingTranscripts` count includes legacy threads without a
+V2 creation event and threads still waiting for their transcript. To search
+their completed user and assistant messages, join `history_legacy_search`
+to `projection_thread_messages` by rowid. Search V2 messages separately
+through `orchestration_v2_message_search`. Each index uses its own rowids.
 
 If interrupted, retry with the same inputs. Publication renames one completed
 directory. An unchanged repeat returns its existing import receipt. A hard
