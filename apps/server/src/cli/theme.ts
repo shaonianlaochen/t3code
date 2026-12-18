@@ -1,3 +1,5 @@
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
+import * as CliError from "effect/cli/CliError";
 // @effect-diagnostics nodeBuiltinImport:off - publish commits and rollbacks
 // move exact directory entries with rename, which the FileSystem service does
 // not expose atomically.
@@ -184,7 +186,7 @@ export class ThemeTargetMissingError extends Schema.TaggedError<ThemeTargetMissi
   }
 }
 
-const envT3Home = Config.String("T3CODE_HOME").pipe(Config.option);
+const envT3Home = Config.String("SLWB_HOME").pipe(Config.option);
 const DEV_STATE_PLACEHOLDER_URL = new URL("http://localhost");
 
 const hasLiveServer = (statePath: string) =>
@@ -193,7 +195,10 @@ const hasLiveServer = (statePath: string) =>
     Effect.orElseSucceed(() => false),
   );
 
-const resolveThemePaths = Effect.fn(function* (explicitBaseDir: Option.Option<string>) {
+const resolveThemePaths = Effect.fn(function* (
+  explicitBaseDir: Option.Option<string>,
+  writable: boolean,
+) {
   const envHome = Option.filter(yield* envT3Home, (value) => value.trim().length > 0);
   const configuredBaseDir = Option.orElse(explicitBaseDir, () => envHome);
   const baseDir = yield* resolveBaseDir(Option.getOrUndefined(configuredBaseDir));
@@ -210,6 +215,10 @@ const resolveThemePaths = Effect.fn(function* (explicitBaseDir: Option.Option<st
     const devPaths = yield* ServerConfig.deriveServerPaths(baseDir, DEV_STATE_PLACEHOLDER_URL);
     if (yield* hasLiveServer(devPaths.serverRuntimeStatePath)) derivedPaths = devPaths;
   }
+  yield* Effect.try({
+    try: () => checkStateOwner(derivedPaths.stateDir, writable),
+    catch: (cause) => new CliError.UserError({ cause, userMessage: String(cause) }),
+  });
   return {
     settingsPath: derivedPaths.settingsPath,
     themesDir: derivedPaths.environmentThemesDir,
@@ -488,7 +497,7 @@ const themeSetCommand = Command.make("set", {
       if (target.length === 0) {
         return yield* new ThemeTargetMissingError();
       }
-      const paths = yield* resolveThemePaths(flags.baseDir);
+      const paths = yield* resolveThemePaths(flags.baseDir, true);
 
       // A bare theme id must not publish a same-named file that happens to exist in cwd.
       const looksLikePath =
@@ -553,7 +562,7 @@ const themeClearCommand = Command.make("clear", { baseDir: baseDirFlag }).pipe(
   Command.withDescription("Remove the environment's theme; clients keep what they have."),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      const paths = yield* resolveThemePaths(flags.baseDir);
+      const paths = yield* resolveThemePaths(flags.baseDir, true);
       yield* writeDefaultTheme({ settingsPath: paths.settingsPath, themeId: "" });
       yield* Console.log(`Environment theme cleared in ${paths.settingsPath}.\n`);
     }),
@@ -564,7 +573,7 @@ const themeShowCommand = Command.make("show", { baseDir: baseDirFlag }).pipe(
   Command.withDescription("Show the environment's theme and its published themes."),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      const paths = yield* resolveThemePaths(flags.baseDir);
+      const paths = yield* resolveThemePaths(flags.baseDir, false);
       const { settings } = yield* readSettingsObject(paths.settingsPath);
       const defaultTheme =
         typeof settings.defaultTheme === "string" && settings.defaultTheme.length > 0

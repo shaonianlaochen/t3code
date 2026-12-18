@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   AuthRelayReadScope,
   AuthRelayConfigureScope,
@@ -71,7 +72,9 @@ const connectErrorCases = {
   ManagedPolicyRefusedError: (error: ManagedLimits.ManagedPolicyRefusedError) =>
     Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
   CloudLinkInternalError: (error: CloudLink.CloudLinkInternalError) =>
-    internalServerError(error, error.cause),
+    error.operation === "connect-unavailable"
+      ? Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message }))
+      : internalServerError(error, error.cause),
   RelayRequestError: relayFailure,
 } as const;
 
@@ -135,6 +138,7 @@ export const layer = HttpApiBuilder.group(
           const state = yield* toHttpError(cloudLink.linkState());
           // Linking also writes relay preferences, so configure alone cannot finish it.
           const linkableHere =
+            T3_CONNECT_INCLUDED &&
             principal.scopes.has(AuthRelayConfigureScope) &&
             principal.scopes.has(AuthRelayWriteScope);
           return { ...state, linkableHere };

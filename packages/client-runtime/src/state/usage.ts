@@ -41,7 +41,7 @@ export function environmentIdsKey(environmentIds: Iterable<EnvironmentId>): stri
 }
 
 const limitsRefreshAfter = new Map<EnvironmentId, number>();
-const limitsRefreshes = new Map<EnvironmentId, Promise<unknown>>();
+const limitsRefreshes = new Map<EnvironmentId, { automatic: boolean; promise: Promise<unknown> }>();
 
 export async function refreshUsageLimits<A>(
   environmentId: EnvironmentId,
@@ -49,20 +49,19 @@ export async function refreshUsageLimits<A>(
   automatic = false,
 ): Promise<A | undefined> {
   const pending = limitsRefreshes.get(environmentId);
-  if (pending !== undefined) {
-    return automatic ? undefined : ((await pending) as A);
-  }
+  if (pending && automatic) return;
+  if (pending && !pending.automatic) return (await pending.promise) as A;
   const refreshAfter = limitsRefreshAfter.get(environmentId) ?? 0;
   // @effect-diagnostics-next-line globalDate:off
   if (automatic && Date.now() < refreshAfter) return;
-  const current = Promise.resolve()
-    .then(refresh)
-    .finally(() => {
+  // A passive read cannot satisfy a manual request. Queue one fresh check even if that read fails.
+  const current = (pending?.promise ?? Promise.resolve()).then(refresh, refresh).finally(() => {
+    if (limitsRefreshes.get(environmentId)?.promise === current)
       limitsRefreshes.delete(environmentId);
-      // @effect-diagnostics-next-line globalDate:off
-      limitsRefreshAfter.set(environmentId, Date.now() + 5 * 60_000);
-    });
-  limitsRefreshes.set(environmentId, current);
+    // @effect-diagnostics-next-line globalDate:off
+    limitsRefreshAfter.set(environmentId, Date.now() + 5 * 60_000);
+  });
+  limitsRefreshes.set(environmentId, { automatic, promise: current });
   return await current;
 }
 

@@ -17,6 +17,15 @@ import {
   ConnectionTransientError,
 } from "./model.ts";
 
+export function connectUnavailableError(): ConnectionBlockedError {
+  return new ConnectionBlockedError({
+    reason: "configuration",
+    ...translatableDetail(
+      msg("T3 Connect is unavailable in this build. Pair again using a direct address."),
+    ),
+  });
+}
+
 export function profileMissingError(connectionId: string): ConnectionBlockedError {
   return new ConnectionBlockedError({
     reason: "configuration",

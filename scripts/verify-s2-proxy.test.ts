@@ -92,6 +92,7 @@ describe("S2 direct socket audit preload", () => {
 
   it("fails verification on errors, forbidden requests, or any direct socket attempt", () => {
     const clean = {
+      observationComplete: true,
       error: null,
       forbiddenHits: [],
       directNonLoopbackSocketAttempts: [],
@@ -101,4 +102,10 @@ describe("S2 direct socket audit preload", () => {
     expect(shouldFailVerification({ ...clean, forbiddenHits: [{}] })).toBe(true);
     expect(shouldFailVerification({ ...clean, directNonLoopbackSocketAttempts: [{}] })).toBe(true);
   });
+});
+
+it("rejects an incomplete observation even after the server became ready", () => {
+  const clean = { error: null, forbiddenHits: [], directNonLoopbackSocketAttempts: [] };
+  const report = { ...clean, observationComplete: false };
+  expect(shouldFailVerification(report)).toBe(true);
 });

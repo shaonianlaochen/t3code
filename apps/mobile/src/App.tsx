@@ -1,3 +1,9 @@
+import { appSchemes } from "@t3tools/shared/distribution";
+import {
+  consumeTailnetLink,
+  installTailnetAlerts,
+} from "./features/agent-awareness/tailnetDelivery";
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
@@ -141,13 +147,12 @@ function getAppStateFromPath(path: string, options: Parameters<typeof getStateFr
 const appLinking = {
   prefixes: [
     Linking.createURL("/"),
-    "t3code://",
-    "t3code-dev://",
-    "t3code-preview://",
-    DEFAULT_HOSTED_APP_URL,
+    ...appSchemes.map((scheme) => `${scheme}://`),
+    ...(T3_CONNECT_INCLUDED ? [DEFAULT_HOSTED_APP_URL] : []),
   ],
   config: { initialRouteName: "Home" },
-  filter: (url: string) => shouldHandleAppLink(url, hasCloudPublicConfig()),
+  filter: (url: string) =>
+    !consumeTailnetLink(url, linkToAppPath) && shouldHandleAppLink(url, hasCloudPublicConfig()),
   getInitialURL: async () => (await Linking.getInitialURL()) ?? (await launchWorkspaceURL()),
   getActionFromState: (
     state: Parameters<typeof getActionFromState>[0],
@@ -214,7 +219,7 @@ const appServiceDisposers = [
   installThreadOutboxDelivery(),
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
-  installAgentNotificationNavigation(linkToAppPath),
+  T3_CONNECT_INCLUDED ? installAgentNotificationNavigation(linkToAppPath) : installTailnetAlerts(),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
   installShowcaseCapture(rootPathnameFromState),

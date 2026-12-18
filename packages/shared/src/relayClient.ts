@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.remove cannot remove an empty directory nonrecursively.
 import * as NodeFSP from "node:fs/promises";
+import { T3_CONNECT_INCLUDED } from "./connectBuild.ts";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import type {
@@ -729,5 +730,24 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
   return RelayClient.of({ resolve, install, installWithProgress, pruneManagedVersions });
 });
 
+const installUnavailable = Effect.fn("RelayClient.installUnavailable")(() =>
+  Effect.fail(
+    new RelayClientInstallError({
+      reason: "managed_by_policy",
+      message: "T3 Connect is unavailable in this build.",
+    }),
+  ),
+);
+
 export const layerCloudflared = (options: CloudflaredRelayClientOptions) =>
-  Layer.effect(RelayClient, makeCloudflaredRelayClient(options));
+  T3_CONNECT_INCLUDED
+    ? Layer.effect(RelayClient, makeCloudflaredRelayClient(options))
+    : Layer.succeed(
+        RelayClient,
+        RelayClient.of({
+          resolve: Effect.succeed({ status: "missing", version: CLOUDFLARED_VERSION }),
+          install: installUnavailable(),
+          installWithProgress: installUnavailable,
+          pruneManagedVersions: Effect.void,
+        }),
+      );

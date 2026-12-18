@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { resolveCloudPublicConfig } from "./publicConfig";
 
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
+
 vi.mock("expo-constants", () => ({
   default: {
     expoConfig: {

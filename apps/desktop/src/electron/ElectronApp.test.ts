@@ -3,6 +3,11 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import { beforeEach, vi } from "vite-plus/test";
 
+const protocol = vi.hoisted(() => ({
+  getApplicationNameForProtocol: vi.fn(() => ""),
+  isDefaultProtocolClient: vi.fn(() => false),
+  setAsDefaultProtocolClient: vi.fn(() => true),
+}));
 const { getSystemLocaleMock, getUserDefaultMock } = vi.hoisted(() => ({
   getSystemLocaleMock: vi.fn(() => "en-GB"),
   getUserDefaultMock: vi.fn((_key: string) => false),
@@ -10,6 +15,7 @@ const { getSystemLocaleMock, getUserDefaultMock } = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   app: {
+    ...protocol,
     getSystemLocale: getSystemLocaleMock,
   },
   systemPreferences: {
@@ -86,4 +92,15 @@ it.effect("reads both macOS hour preferences without overriding explicit formats
       }
     }
   }),
+);
+
+it.effect("registers a fresh protocol without replacing another installed client", () =>
+  Effect.gen(function* () {
+    const app = yield* ElectronApp.ElectronApp;
+    protocol.getApplicationNameForProtocol.mockReturnValueOnce("Existing App");
+    assert.isFalse(yield* app.setAsDefaultProtocolClient("t3code"));
+    assert.equal(protocol.setAsDefaultProtocolClient.mock.calls.length, 0);
+    assert.isTrue(yield* app.setAsDefaultProtocolClient("t3code"));
+    assert.deepEqual(protocol.setAsDefaultProtocolClient.mock.calls, [["t3code"]]);
+  }).pipe(Effect.provide(ElectronApp.layer)),
 );

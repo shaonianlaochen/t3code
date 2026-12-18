@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   type AuthClientPresentationMetadata,
   ServerPrepareTriageError,
@@ -187,15 +188,17 @@ const make = Effect.gen(function* () {
 
   const prepare: TriageService["Service"]["prepare"] = Effect.fn("TriageService.prepare")(
     function* (input) {
-      const sourceClone = yield* startSourceClone().pipe(
-        Effect.catch((error) =>
-          Effect.succeed<TriageSourceClone>({
-            _tag: "failed",
-            serverVersion,
-            reason: error.message,
-          }),
-        ),
-      );
+      const sourceClone = !T3_CONNECT_INCLUDED
+        ? undefined
+        : yield* startSourceClone().pipe(
+            Effect.catch((error) =>
+              Effect.succeed<TriageSourceClone>({
+                _tag: "failed",
+                serverVersion,
+                reason: error.message,
+              }),
+            ),
+          );
       const session = yield* writeTriageSession({
         baseDir: config.baseDir,
         paths: config,

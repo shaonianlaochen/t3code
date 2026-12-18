@@ -1,3 +1,6 @@
+import * as TestClock from "effect/testing/TestClock";
+import * as Fiber from "effect/Fiber";
+import { withUsageRefresh } from "@t3tools/provider-core/server/usageLimits";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -102,6 +105,43 @@ describe("Cursor usage limits", () => {
     ).toEqual([{ id: "totalPercentUsed", kind: "monthly", label: "Overall", usedPercent: 100 }]);
   });
 
+  it.effect("shares only matching endpoint and credential in a refresh", () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const read = (token: string, apiEndpoint = "") =>
+        readCursorUsageLimits({ apiEndpoint }, { CURSOR_AUTH_TOKEN: token });
+      const limits = yield* withUsageRefresh(
+        Effect.all(
+          [
+            read("one"),
+            read("one"),
+            read("two"),
+            read("one", "https://other.example"),
+            read("one", "https://Other.example:443/"),
+          ],
+          {
+            concurrency: "unbounded",
+          },
+        ),
+      ).pipe(
+        Effect.provideService(
+          HttpClient.HttpClient,
+          HttpClient.make((request) => {
+            calls++;
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json({ planUsage: { totalPercentUsed: 10 } }),
+              ),
+            );
+          }),
+        ),
+      );
+      expect(limits.map((l) => l.windows[0]?.usedPercent)).toEqual([10, 10, 10, 10, 10]);
+      expect(calls).toBe(3);
+    }),
+  );
+
   it.effect("requires explicit credentials and accepts an auth token", () =>
     Effect.gen(function* () {
       for (const token of [undefined, "explicit-token"]) {
@@ -157,9 +197,23 @@ describe("Cursor usage limits", () => {
   it.effect("exchanges an API key to read its account limits", () =>
     Effect.gen(function* () {
       const requests: Array<readonly [string, string | undefined]> = [];
-      const limits = yield* readCursorUsageLimits(
-        { apiEndpoint: "" },
-        { CURSOR_API_KEY: "api-key" },
+      const read = (blank: boolean) =>
+        readCursorUsageLimits(
+          { apiEndpoint: "" },
+          { CURSOR_API_KEY: "api-key", ...(blank ? { CURSOR_AUTH_TOKEN: " " } : {}) },
+        );
+      const [limits, other, direct] = yield* withUsageRefresh(
+        Effect.all(
+          [
+            read(false),
+            read(true),
+            readCursorUsageLimits(
+              { apiEndpoint: "" },
+              { CURSOR_AUTH_TOKEN: "api-key-access-token" },
+            ),
+          ],
+          { concurrency: 2 },
+        ),
       ).pipe(
         Effect.provideService(
           HttpClient.HttpClient,
@@ -178,6 +232,8 @@ describe("Cursor usage limits", () => {
           }),
         ),
       );
+      expect(other).toEqual(limits);
+      expect(direct).toEqual(limits);
       expect(requests).toEqual([
         ["https://api2.cursor.sh/auth/exchange_user_api_key", "Bearer api-key"],
         [
@@ -209,3 +265,43 @@ describe("Cursor usage limits", () => {
     }),
   );
 });
+
+it.effect("does not retry a timed-out dashboard for a late token exchange in the same round", () =>
+  Effect.gen(function* () {
+    let calls = 0;
+    const client = HttpClient.make((request) => {
+      if (request.url.endsWith("/auth/exchange_user_api_key"))
+        return Effect.sleep("2 seconds").pipe(
+          Effect.as(HttpClientResponse.fromWeb(request, Response.json({ accessToken: "same" }))),
+        );
+      calls++;
+      return calls === 1
+        ? Effect.never
+        : Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({ planUsage: { totalPercentUsed: 9 } }),
+            ),
+          );
+    });
+    const direct = readCursorUsageLimits({ apiEndpoint: "" }, { CURSOR_AUTH_TOKEN: "same" });
+    const viaKey = readCursorUsageLimits({ apiEndpoint: "" }, { CURSOR_API_KEY: "key" });
+    yield* withUsageRefresh(
+      Effect.gen(function* () {
+        const first = yield* direct.pipe(Effect.forkChild);
+        yield* TestClock.adjust("9 seconds");
+        const late = yield* viaKey.pipe(Effect.forkChild);
+        yield* TestClock.adjust("2 seconds");
+        expect((yield* Fiber.join(first)).unavailable?.reason).toBe("probeFailed");
+        const next = yield* Fiber.join(late);
+        expect(calls).toBe(1);
+        expect(next.unavailable?.reason).toBe("probeFailed");
+      }),
+    ).pipe(Effect.provideService(HttpClient.HttpClient, client));
+    expect(
+      (yield* withUsageRefresh(direct).pipe(Effect.provideService(HttpClient.HttpClient, client)))
+        .windows[0]?.usedPercent,
+    ).toBe(9);
+    expect(calls).toBe(2);
+  }),
+);

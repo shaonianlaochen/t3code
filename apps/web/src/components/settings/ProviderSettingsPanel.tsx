@@ -37,6 +37,7 @@ import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,
 } from "@t3tools/shared/backgroundActivitySettings";
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
@@ -771,7 +772,14 @@ export function EnvironmentProviderSettings({
     const driver = providerSettings.provider;
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
     const explicitInstance = settings.providerInstances?.[defaultInstanceId];
-    const isDirty = explicitInstance !== undefined;
+    const isDirty =
+      explicitInstance !== undefined &&
+      !(
+        !T3_CONNECT_INCLUDED &&
+        driver === "claudeAgent" &&
+        explicitInstance.enabled === false &&
+        Object.keys(explicitInstance).every((key) => key === "driver" || key === "enabled")
+      );
     const hasDefaultSlot = providerSettings.hasDefaultInstance || explicitInstance !== undefined;
     if (
       hasDefaultSlot &&
@@ -936,7 +944,16 @@ export function EnvironmentProviderSettings({
       turnsOff ? ` ${gt("It will also be turned off.")}` : "",
     );
     if (!confirmed) return;
-    const result = await persistProviderInstance({ operation: "remove", instanceId });
+    // Removing this slot would re-enable the legacy implicit Claude instance.
+    const keepOff =
+      !T3_CONNECT_INCLUDED &&
+      driverKind === "claudeAgent" &&
+      !resolveProviderInstanceEnabled(instance);
+    const result = await persistProviderInstance(
+      keepOff
+        ? { operation: "upsert", instanceId, instance: { driver: driverKind, enabled: false } }
+        : { operation: "remove", instanceId },
+    );
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add({

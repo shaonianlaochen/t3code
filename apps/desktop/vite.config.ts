@@ -1,3 +1,4 @@
+import * as NodeURL from "node:url";
 import "vite-plus/test/config";
 import * as NodeOS from "node:os";
 
@@ -7,6 +8,7 @@ import { Rolldown } from "vite-plus/pack";
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 const repoEnv = loadRepoEnv();
 const domTests = ["src/preview/PickPreload.test.ts"];
 
@@ -21,9 +23,17 @@ const devElectronCommand =
   NodeOS.platform() === "win32"
     ? "node scripts/dev-electron.mjs"
     : "exec node scripts/dev-electron.mjs";
+const clerkAlias = T3_CONNECT_INCLUDED
+  ? {}
+  : Object.fromEntries(
+      ["@clerk/electron/storage", "@clerk/electron/preload", "@clerk/electron"].map((name) => [
+        name,
+        NodeURL.fileURLToPath(new URL("./src/app/withoutClerk.ts", import.meta.url)),
+      ]),
+    );
 const publicConfigDefine = {
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
-    repoEnv.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ?? "",
+    T3_CONNECT_INCLUDED ? (repoEnv.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ?? "") : "",
   ),
 };
 
@@ -94,6 +104,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      alias: clerkAlias,
       define: publicConfigDefine,
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
@@ -111,6 +122,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      alias: clerkAlias,
       define: publicConfigDefine,
       entry: [
         "src/backend/DesktopBackendRecoveryWorker.ts",
@@ -145,11 +157,15 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
+      alias: clerkAlias,
       define: publicConfigDefine,
       entry: ["src/preload.ts"],
       deps: {
         // Sandboxed preloads cannot resolve imports inside ASAR; bundle Clerk's bridge.
-        alwaysBundle: (id) => id === "@clerk/electron" || id.startsWith("@clerk/electron/"),
+        alwaysBundle: (id) =>
+          id === "@t3tools/shared/connectBuild" ||
+          id === "@clerk/electron" ||
+          id.startsWith("@clerk/electron/"),
       },
     },
     {

@@ -1,3 +1,4 @@
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import desktopPackageJson from "../../package.json" with { type: "json" };
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -64,7 +65,7 @@ const layerEnvironmentFor = (
       Layer.mergeAll(
         NodeServices.layer,
         DesktopConfig.layerTest({
-          T3CODE_HOME: baseDir,
+          SLWB_HOME: baseDir,
           VITE_DEV_SERVER_URL: isDevelopment ? "http://127.0.0.1:5733" : undefined,
           ...env,
         }),
@@ -112,7 +113,7 @@ const writeObservabilitySettings = Effect.fn(function* (
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     return environment;
   }).pipe(Effect.provide(environmentLayer));
-  yield* fileSystem.makeDirectory(path.dirname(serverSettingsPath), { recursive: true });
+  checkStateOwner(path.dirname(serverSettingsPath), true);
   yield* fileSystem.writeFileString(
     serverSettingsPath,
     encodeObservabilitySettingsFile({ observability }),

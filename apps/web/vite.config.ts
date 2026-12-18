@@ -1,3 +1,7 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- The synchronous Vite bundle hook reads the exact repository notices.
+import * as NodeFS from "node:fs";
+import { brand, runtime } from "@t3tools/shared/distribution";
+import * as NodeURL from "node:url";
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -20,24 +24,37 @@ import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
 
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
 
 // Signal single-origin dev explicitly; loadRepoEnv can restore deleted URL keys from .env.
 const isSingleOriginDev = process.env.T3CODE_SINGLE_ORIGIN_DEV === "1";
 
-const port = Number(process.env.PORT ?? 5733);
+const port = Number(process.env.PORT ?? runtime.webDevPort);
 const explicitHost = process.env.HOST?.trim();
 const host = explicitHost || "localhost";
 const configuredWsUrl = isSingleOriginDev ? undefined : process.env.VITE_WS_URL?.trim();
 const configuredHttpUrl = isSingleOriginDev ? undefined : process.env.VITE_HTTP_URL?.trim();
-const configuredRelayUrl = repoEnv.VITE_T3CODE_RELAY_URL?.trim() || "";
-const configuredClerkPublishableKey = repoEnv.VITE_CLERK_PUBLISHABLE_KEY?.trim() || "";
-const configuredClerkJwtTemplate = repoEnv.VITE_CLERK_JWT_TEMPLATE?.trim() || "";
-const configuredClerkCliOAuthClientId = repoEnv.VITE_CLERK_CLI_OAUTH_CLIENT_ID?.trim() || "";
-const configuredRelayTracingUrl = repoEnv.VITE_RELAY_OTLP_TRACES_URL?.trim() || "";
-const configuredRelayTracingDataset = repoEnv.VITE_RELAY_OTLP_TRACES_DATASET?.trim() || "";
-const configuredRelayTracingToken = repoEnv.VITE_RELAY_OTLP_TRACES_TOKEN?.trim() || "";
+const configuredRelayUrl = T3_CONNECT_INCLUDED ? repoEnv.VITE_T3CODE_RELAY_URL?.trim() || "" : "";
+const configuredClerkPublishableKey = T3_CONNECT_INCLUDED
+  ? repoEnv.VITE_CLERK_PUBLISHABLE_KEY?.trim() || ""
+  : "";
+const configuredClerkJwtTemplate = T3_CONNECT_INCLUDED
+  ? repoEnv.VITE_CLERK_JWT_TEMPLATE?.trim() || ""
+  : "";
+const configuredClerkCliOAuthClientId = T3_CONNECT_INCLUDED
+  ? repoEnv.VITE_CLERK_CLI_OAUTH_CLIENT_ID?.trim() || ""
+  : "";
+const configuredRelayTracingUrl = T3_CONNECT_INCLUDED
+  ? repoEnv.VITE_RELAY_OTLP_TRACES_URL?.trim() || ""
+  : "";
+const configuredRelayTracingDataset = T3_CONNECT_INCLUDED
+  ? repoEnv.VITE_RELAY_OTLP_TRACES_DATASET?.trim() || ""
+  : "";
+const configuredRelayTracingToken = T3_CONNECT_INCLUDED
+  ? repoEnv.VITE_RELAY_OTLP_TRACES_TOKEN?.trim() || ""
+  : "";
 const configuredHostedAppChannel = process.env.VITE_HOSTED_APP_CHANNEL?.trim() || "";
 const configuredReleaseChannel =
   process.env.T3CODE_BUILT_DEV === "1" ? "dev" : process.env.VITE_RELEASE_CHANNEL?.trim() || "";
@@ -196,7 +213,7 @@ function resolveDevProxyTarget(
   }
 }
 
-const devProxyTarget = resolveDevProxyTarget(process.env.T3CODE_PORT, configuredWsUrl);
+const devProxyTarget = resolveDevProxyTarget(process.env.SLWB_PORT, configuredWsUrl);
 
 // Brotli quality 5 encodes in hundreds of ms; default quality 11 would replace transfer stalls with encode stalls.
 function devCompressionPlugin(): Plugin {
@@ -262,13 +279,52 @@ function bootstrapTitlePlugin(): Plugin {
       // The same flag Vite exposes to the app as import.meta.env.DEV.
       development = !config.isProduction;
     },
+    generateBundle() {
+      for (const fileName of ["LICENSE", "TRADEMARK.md"]) {
+        this.emitFile({
+          type: "asset",
+          fileName,
+          source: NodeFS.readFileSync(new URL("../../" + fileName, import.meta.url), "utf8"),
+        });
+      }
+      this.emitFile({
+        type: "asset",
+        fileName: "manifest.webmanifest",
+        source: JSON.stringify({
+          id: "/" + runtime.namespace,
+          name: brand.name,
+          short_name: brand.name,
+          start_url: "/",
+          scope: "/",
+          display: "standalone",
+          background_color: "#161616",
+          theme_color: "#161616",
+          icons: [],
+        }),
+      });
+    },
+    configureServer(server) {
+      server.middlewares.use("/manifest.webmanifest", (_req, res) => {
+        res.setHeader("Content-Type", "application/manifest+json");
+        res.end(
+          JSON.stringify({
+            id: "/" + runtime.namespace + "-dev",
+            name: brand.name + " Dev",
+            start_url: "/",
+          }),
+        );
+      });
+    },
     transformIndexHtml(html) {
       const stageLabel = resolveWebAppStageLabel({
         hostedAppChannel: configuredHostedAppChannel,
         development,
       });
-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
-      return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+      const title = formatAppDisplayName({ baseName: brand.name, stageLabel });
+      return html
+        .replaceAll("__PRODUCT_NAME__", brand.name)
+        .replaceAll("__NAMESPACE__", runtime.namespace)
+        .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
     },
   };
 }
@@ -298,6 +354,8 @@ export default defineConfig(({ command }) => {
         },
       },
     },
+    // Do not ship upstream icons or verified-domain associations with this origin.
+    publicDir: false,
     assetsInclude: ["**/*.wasm"],
     plugins: [
       bootstrapTitlePlugin(),
@@ -321,6 +379,7 @@ export default defineConfig(({ command }) => {
       bundledDev ? bundledDevStableNamesPlugin() : undefined,
     ],
     optimizeDeps: {
+      exclude: T3_CONNECT_INCLUDED ? [] : ["@clerk/clerk-js", "@clerk/react/internal"],
       include: [
         "@clerk/clerk-js",
         "@clerk/react/internal",
@@ -358,6 +417,16 @@ export default defineConfig(({ command }) => {
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
     },
     resolve: {
+      alias: T3_CONNECT_INCLUDED
+        ? []
+        : [
+            {
+              find: /^@clerk\/.+$/,
+              replacement: NodeURL.fileURLToPath(
+                new URL("./src/cloud/withoutClerk.ts", import.meta.url),
+              ),
+            },
+          ],
       tsconfigPaths: true,
       dedupe: ["react", "react-dom"],
     },

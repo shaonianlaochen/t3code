@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -64,6 +65,13 @@ const storeFailure = (tag: "AlreadyExists" | "PermissionDenied") =>
       pathOrDescriptor: "cloud-replay-guard.bin",
     }),
   });
+
+const build = vi.hoisted(() => ({ connect: true }));
+vi.mock("@t3tools/shared/connectBuild", () => ({
+  get T3_CONNECT_INCLUDED() {
+    return build.connect;
+  },
+}));
 
 const unusedSecretStoreOperation = () => Effect.die("unused secret-store operation");
 
@@ -140,6 +148,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
   }
 
   interface ReleaseHarness {
+    readonly disableByPolicy?: boolean;
     readonly store: ServerSecretStore.ServerSecretStore["Service"];
     readonly applyConfigCalls: Array<unknown>;
     readonly requests: Array<HttpClientRequest.HttpClientRequest>;
@@ -173,7 +182,13 @@ describe("releaseManagedTunnelOnShutdown", () => {
         Effect.provide(
           CloudLink.layer.pipe(
             Layer.provide(EnvironmentKeys.layer),
-            Layer.provide(ManagedPolicy.layerTest()),
+            Layer.provide(
+              ManagedPolicy.layerTest(
+                harness.disableByPolicy
+                  ? { schemaVersion: 1, organization: "Example", limits: { connect: false } }
+                  : undefined,
+              ),
+            ),
             Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
           ),
         ),
@@ -339,6 +354,38 @@ describe("releaseManagedTunnelOnShutdown", () => {
     [RELAY_URL_SECRET, "https://relay.example.test"],
     [CLOUD_CLI_DESIRED_LINK_SECRET, "managed"],
   ] as const;
+
+  it.effect.each([false, true])(
+    "leaves a stored link untouched in a build without Connect, policy disables Connect: %s",
+    (disableByPolicy) => {
+      const { store, values } = makeMemorySecretStore([
+        ...managedLinkSecrets,
+        [CLOUD_LINKED_USER_ID, "owner"],
+      ]);
+      const original = new Map(values);
+      const applyConfigCalls: Array<unknown> = [];
+      const requests: Array<HttpClientRequest.HttpClientRequest> = [];
+      build.connect = false;
+      return Effect.gen(function* () {
+        const link = yield* CloudLink.CloudLink;
+        expect(values).toEqual(original);
+        expect((yield* link.linkState()).linked).toBe(false);
+        expect(yield* link.reconcileDesiredLinkIfStillDesired("http://localhost:3773")).toBeNull();
+        expect(yield* link.releaseManagedTunnelOnShutdown()).toBe(false);
+        expect(yield* Effect.isFailure(link.unlink())).toBe(true);
+        expect(values).toEqual(original);
+        expect(applyConfigCalls).toEqual([]);
+        expect(requests).toEqual([]);
+      }).pipe(
+        provideReleaseHarness({ store, applyConfigCalls, requests, disableByPolicy }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            build.connect = true;
+          }),
+        ),
+      );
+    },
+  );
 
   it.effect("does not recreate a link that was unlinked while startup registration retried", () => {
     const { store, values } = makeMemorySecretStore(managedLinkSecrets);

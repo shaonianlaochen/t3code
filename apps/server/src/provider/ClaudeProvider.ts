@@ -1,3 +1,4 @@
+import { makeUsageProbe } from "@t3tools/provider-core/server/usageLimits";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK's spawn hook returns a Node child process.
 import * as NodeChildProcess from "node:child_process";
 
@@ -485,6 +486,16 @@ class ClaudeCapabilitiesProbeSdkError extends Schema.TaggedError<ClaudeCapabilit
   }
 }
 
+const readUsage = (q: ReturnType<typeof claudeQuery>) =>
+  Effect.tryPromise({
+    try: () =>
+      q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+        skipBehaviors: true,
+      }),
+    catch: (cause) => new ClaudeCapabilitiesProbeSdkError({ operation: "usage", cause }),
+  }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result);
+const shareUsage = makeUsageProbe<Effect.Success<ReturnType<typeof readUsage>>>();
+
 /** A never-yielding prompt allows local initialization IPC without sending an Anthropic request. */
 const probeClaudeCapabilities = (
   claudeSettings: ClaudeSettings,
@@ -521,22 +532,23 @@ const probeClaudeCapabilities = (
           : undefined;
     return yield* Effect.tryPromise({
       try: async () => {
+        const options = buildClaudeCapabilitiesProbeQueryOptions({
+          executablePath,
+          abortController: abort,
+          environment: claudeEnvironment,
+          cwd,
+          managedMcpConfig,
+          spawnVia,
+        });
         const q = claudeQuery({
           // oxlint-disable-next-line require-yield -- never yields, so no prompt reaches the API
           prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
             await waitForAbortSignal(abort.signal);
           })(),
-          options: buildClaudeCapabilitiesProbeQueryOptions({
-            executablePath,
-            abortController: abort,
-            environment: claudeEnvironment,
-            cwd,
-            managedMcpConfig,
-            spawnVia,
-          }),
+          options,
         });
         const init = await q.initializationResult();
-        return { q, init, graceMs };
+        return { q, init, graceMs, executablePath, claudeEnvironment: options.env };
       },
       catch: (cause) => new ClaudeCapabilitiesProbeSdkError({ operation: "initialize", cause }),
     });
@@ -544,7 +556,7 @@ const probeClaudeCapabilities = (
     Effect.timeout(
       resolveProviderProbeTimeoutMs("claude", CAPABILITIES_PROBE_TIMEOUT_MS, environment),
     ),
-    Effect.flatMap(({ q, init, graceMs }) =>
+    Effect.flatMap(({ q, init, graceMs, executablePath, claudeEnvironment }) =>
       Effect.gen(function* () {
         // Usage has its own deadline so a slow optional request cannot discard initialization.
         // Only the rate limits are read, so skip the local transcript scan that fills
@@ -555,14 +567,9 @@ const probeClaudeCapabilities = (
         const [usageResult, settingsResult] = yield* Effect.all(
           [
             includeUsage
-              ? Effect.tryPromise({
-                  try: () =>
-                    q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
-                      skipBehaviors: true,
-                    }),
-                  catch: (cause) =>
-                    new ClaudeCapabilitiesProbeSdkError({ operation: "usage", cause }),
-                }).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.result)
+              ? claudeEnvironment?.CLAUDE_CODE_OAUTH_TOKEN?.trim()
+                ? shareUsage([executablePath, claudeEnvironment, cwd, init.account], readUsage(q))
+                : readUsage(q)
               : Effect.undefined,
             includeSettings && getSettings
               ? Effect.tryPromise({

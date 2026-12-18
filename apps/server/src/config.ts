@@ -1,3 +1,5 @@
+import { independentHome } from "@t3tools/shared/distributionHome";
+import { runtime } from "@t3tools/shared/distribution";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -8,6 +10,7 @@ import * as Path from "effect/Path";
 import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import type { OtlpEndpointSource } from "@t3tools/contracts";
 import { sweepStalePendingAttachments } from "./attachmentStore.ts";
 import { markNoCopyOnWrite } from "./noCopyOnWrite.ts";
@@ -27,7 +30,7 @@ declare const __T3CODE_TELEMETRY_CHANNEL__: ReleaseChannel | undefined;
 export const telemetryChannel: ReleaseChannel =
   typeof __T3CODE_TELEMETRY_CHANNEL__ === "undefined" ? "dev" : __T3CODE_TELEMETRY_CHANNEL__;
 
-export const DEFAULT_PORT = 3773;
+export const DEFAULT_PORT = runtime.port;
 
 export const RuntimeMode = Schema.Literals(["web", "desktop"]);
 export type RuntimeMode = typeof RuntimeMode.Type;
@@ -151,7 +154,8 @@ export const deriveServerPaths = Effect.fn(function* (
     baseDir,
     devUrl !== undefined && !options.baseDirIsExplicit ? "dev" : "userdata",
   );
-  const dbPath = join(stateDir, "statev2.sqlite");
+  independentHome(stateDir);
+  const dbPath = independentHome(join(stateDir, "statev2.sqlite"));
   const attachmentsDir = join(stateDir, "attachments");
   const logsDir = join(stateDir, "logs");
   const providerLogsDir = join(logsDir, "provider");
@@ -179,6 +183,41 @@ export const deriveServerPaths = Effect.fn(function* (
     secretsDir: join(stateDir, "secrets"),
   };
 });
+
+const newHomeSettings =
+  JSON.stringify(
+    {
+      providerInstances: { claudeAgent: { driver: "claudeAgent", enabled: false } },
+    },
+    null,
+    2,
+  ) + "\n";
+
+// Older homes may rely on the implicit Claude instance even without a settings file.
+// Seed only a new home, after acquiring server ownership and before opening SQLite.
+export const initializeProviderDefaults = Effect.fn("ServerConfig.initializeProviderDefaults")(
+  function* (paths: ServerDerivedPaths) {
+    if (T3_CONNECT_INCLUDED) return;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    if (
+      (yield* fs.exists(paths.dbPath)) ||
+      (yield* fs.exists(path.join(paths.stateDir, "state.sqlite")))
+    )
+      return;
+    yield* fs
+      .writeFileString(paths.settingsPath, newHomeSettings, {
+        flag: "wx",
+        mode: 0o600,
+      })
+      .pipe(
+        Effect.catchIf(
+          (error) => error.reason._tag === "AlreadyExists",
+          () => Effect.void,
+        ),
+      );
+  },
+);
 
 export const ensureServerDirectories = Effect.fn(function* (derivedPaths: ServerDerivedPaths) {
   const fs = yield* FileSystem.FileSystem;

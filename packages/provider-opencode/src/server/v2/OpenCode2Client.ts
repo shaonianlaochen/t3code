@@ -1,3 +1,4 @@
+import { makeUsageProbe } from "@t3tools/provider-core/server/usageLimits";
 import * as Path from "effect/Path";
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
 import { OpenCode, type OpenCodeClient } from "@opencode/client/effect";
@@ -260,25 +261,31 @@ const fillCompactionRecents = HttpClient.transformResponse(
   }),
 );
 
+const shareWorkspace = makeUsageProbe<Effect.Success<ReturnType<typeof readServerUsageLimits>>>();
 /** @public */
 export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const paths = yield* Path.Path.pipe(Effect.provide(Path.layer));
   return OpenCode2Client.of({
     connect: Effect.fn("OpenCode2Client.connect")(function ({ baseUrl, password }) {
+      const authorization = basicAuthorization(password);
+      const usageRoot = HttpClientRequest.prependUrl(HttpClientRequest.get("/"), baseUrl).url;
       const authenticated = HttpClient.mapRequest(
         httpClient,
-        HttpClientRequest.setHeader("Authorization", basicAuthorization(password)),
+        HttpClientRequest.setHeader("Authorization", authorization),
       );
       return OpenCode.make({ baseUrl }).pipe(
         Effect.provideService(HttpClient.HttpClient, fillCompactionRecents(authenticated)),
         Effect.map((client) => ({
           client,
           usageLimits: (directory) =>
-            readServerUsageLimits(directory).pipe(
-              Effect.provideService(
-                HttpClient.HttpClient,
-                HttpClient.mapRequest(authenticated, HttpClientRequest.prependUrl(baseUrl)),
+            shareWorkspace(
+              [URL.parse(usageRoot)?.href ?? usageRoot, authorization, directory],
+              readServerUsageLimits(directory).pipe(
+                Effect.provideService(
+                  HttpClient.HttpClient,
+                  HttpClient.mapRequest(authenticated, HttpClientRequest.prependUrl(baseUrl)),
+                ),
               ),
             ),
           shellJobs: Effect.fn("OpenCode2Client.shellJobs")(function (sessionID: string) {

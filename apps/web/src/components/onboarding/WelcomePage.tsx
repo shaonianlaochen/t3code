@@ -1,3 +1,5 @@
+import { attribution } from "@t3tools/shared/distribution";
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -43,7 +45,7 @@ import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
-import { MOBILE_APP_URL } from "../../branding";
+import { APP_DISPLAY_NAME, MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
@@ -148,12 +150,15 @@ export function WelcomePage({
   // The same access Settings → Sharing & access checks.
   const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
   const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
-  const showPhone = welcomeOffersPhone({
-    isPrimary,
-    cloud: hasCloudPublicConfig(),
-    canShare: canReadRelay && canWriteRelay,
-    policy: useManagedPolicy(environmentId),
-  });
+  const phonePolicy = useManagedPolicy(environmentId);
+  const showPhone =
+    T3_CONNECT_INCLUDED &&
+    welcomeOffersPhone({
+      isPrimary,
+      cloud: hasCloudPublicConfig(),
+      canShare: canReadRelay && canWriteRelay,
+      policy: phonePolicy,
+    });
   const [storedSelection, storeSelection] = useLocalStorage(
     welcomeImportSelectionKey(environmentId),
     null,
@@ -288,7 +293,7 @@ export function WelcomePage({
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              <T>Welcome to T3 Code</T>
+              {APP_DISPLAY_NAME}
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
               <T>
@@ -366,6 +371,12 @@ export function WelcomePage({
 function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const messages = useMessages();
   const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
+  if (!T3_CONNECT_INCLUDED)
+    return (
+      <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground">
+        {telemetryOff ?? attribution}
+      </p>
+    );
   return (
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
       {telemetryOff === undefined ? (

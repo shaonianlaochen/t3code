@@ -30,6 +30,8 @@ import {
   handoffBudget,
 } from "@t3tools/provider-core/server/handoffBudget";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import * as Path from "effect/Path";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import { CursorDriver } from "./driver.ts";
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
@@ -66,6 +68,27 @@ const layerTest = TestProviderHost.layer({ runBackgroundWork: false }).pipe(
 );
 
 it.layer(layerTest)("CursorDriver", (it) => {
+  it.effect("leaves the legacy credential file alone while the instance is disabled", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const host = yield* ProviderHost.ProviderHost;
+      const instanceId = ProviderInstanceId.make("cursor-off");
+      const file = path.join(host.paths.stateDir, "provider-auth", instanceId, "cursor.json");
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      yield* fs.writeFileString(file, "untouched");
+      const instance = yield* CursorDriver.create({
+        instanceId,
+        displayName: "Cursor",
+        enabled: false,
+        environment: [],
+        config: CursorDriver.defaultConfig(),
+      });
+      yield* instance.snapshot.refresh;
+      expect(yield* fs.readFileString(file)).toBe("untouched");
+    }),
+  );
+
   it.effect(
     "persists browser credentials, uses them for chat, and closes the SDK session on logout",
     () =>

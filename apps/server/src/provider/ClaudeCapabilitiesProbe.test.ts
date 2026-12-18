@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - cleanup uses Node's retrying rm, which the FileSystem service does not expose.
+import { withUsageRefresh } from "@t3tools/provider-core/server/usageLimits";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ClaudeSettings, type ServerProvider } from "@t3tools/contracts";
 import { vi } from "vite-plus/test";
@@ -113,5 +114,51 @@ it.effect("keeps the probe subprocess alive while gateway model discovery can fi
     assert.equal(abortSignal?.aborted, false);
     yield* TestClock.adjust("3 seconds");
     assert.equal(abortSignal?.aborted, true);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("shares the same Claude usage query only in one refresh", () =>
+  Effect.gen(function* () {
+    let calls = 0;
+    const query = vi.spyOn(ClaudeSdk, "query").mockImplementation(
+      () =>
+        ({
+          initializationResult: async () => ({
+            account: { email: "dev@example.com", subscriptionType: "pro" },
+            commands: [],
+            models: [],
+          }),
+          usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => {
+            calls++;
+            return { rate_limits_available: true, rate_limits: {} };
+          },
+        }) as unknown as ReturnType<typeof ClaudeSdk.query>,
+    );
+    yield* Effect.addFinalizer(() => Effect.sync(() => query.mockRestore()));
+    const fs = yield* FileSystem.FileSystem;
+    const configDir = yield* fs.makeTempDirectoryScoped();
+    const settings = yield* decodeClaudeSettings({ binaryPath: "claude" });
+    const read = (autoCompactWindow = "") =>
+      probeClaudeCapabilities(
+        { ...settings, autoCompactWindow },
+        {
+          PATH: hostPath,
+          CLAUDE_CONFIG_DIR: configDir,
+          CLAUDE_CODE_OAUTH_TOKEN: "fake",
+          CLAUDE_CODE_AUTO_CONNECT_IDE: autoCompactWindow ? "0" : "1",
+        },
+        configDir,
+        "usageOnly",
+      );
+    const results = yield* withUsageRefresh(
+      Effect.all([read(), read("300000")], { concurrency: 2 }),
+    );
+    assert.equal(
+      results.every((r) => r.usage?.rate_limits_available),
+      true,
+    );
+    assert.equal(calls, 1);
+    yield* withUsageRefresh(read());
+    assert.equal(calls, 2);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

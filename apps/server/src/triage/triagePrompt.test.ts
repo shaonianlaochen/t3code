@@ -7,6 +7,7 @@ import { assert, it } from "@effect/vitest";
 import {
   buildTriageContext,
   buildTriageLaunchPrompt,
+  buildTriageSeedPrompt,
   type TriageContextInput,
   TRIAGE_PLAYBOOK,
 } from "./triagePrompt.ts";
@@ -20,6 +21,17 @@ it("stays byte-identical to .github/triage/PLAYBOOK.md", () => {
   assert.equal(TRIAGE_PLAYBOOK, NodeFS.readFileSync(canonicalPath, "utf8"));
 });
 
+it("keeps both independent diagnostic entry points local", () => {
+  for (const entry of [
+    { kind: "app", client: "desktop" },
+    { kind: "cli", cliVersion: "1", launchedAs: "t3 triage" },
+  ] as const) {
+    const seed = buildTriageSeedPrompt({ entry, contextFilePath: "context.md" });
+    assert.notMatch(seed, /github|https?:|npx|git clone/i);
+    assert.include(seed, "context.md");
+    assert.include(seed, "Never read secrets");
+  }
+});
 it("launch prompt stays a single argv-safe line naming the prompt file", () => {
   // Windows .cmd shims cannot carry multiline argv.
   const launch = buildTriageLaunchPrompt(String.raw`C:\Users\a b\.t3\userdata\triage\x\prompt.md`);

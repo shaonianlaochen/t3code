@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import { T } from "gt-react";
 import { cn } from "~/lib/utils";
 
@@ -14,6 +15,7 @@ export function InstallT3Commands({
   readonly command: string;
   readonly className?: string;
 }) {
+  if (!T3_CONNECT_INCLUDED) return <CommandBlock command={command} />;
   return (
     <div className={cn("space-y-2", className)}>
       <p className="text-xs text-muted-foreground">macOS, Linux</p>

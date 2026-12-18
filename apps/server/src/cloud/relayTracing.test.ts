@@ -1,4 +1,5 @@
-import { assert, it, vi } from "@effect/vitest";
+import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import type { ManagedPolicyDocument } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as RelayTracing from "@t3tools/shared/relayTracing";
@@ -9,6 +10,9 @@ import { FetchHttpClient } from "effect/http";
 
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { allowedFor, relayLayer } from "./relayTracing.ts";
+
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 const tracesTo = (policy?: ManagedPolicyDocument) =>
   Effect.service(RelayTracing.RelayClientTracer).pipe(
@@ -44,7 +48,7 @@ it.effect("relay tracing waits for the desktop shell's telemetry opt-out", () =>
       Effect.sync(() => {
         assert.isFalse(allowedFor(environment, undefined));
         // What desktop shell discovery does once ~/.zshrc turns telemetry off.
-        environment.T3CODE_TELEMETRY_ENABLED = "false";
+        environment.SLWB_TELEMETRY_ENABLED = "false";
         delete environment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
       }),
     ),
@@ -67,13 +71,13 @@ it.effect("relay tracing waits for the desktop shell's telemetry opt-out", () =>
 
 it("reports the server's relay tracing policy to clients", () => {
   assert.isFalse(allowedFor({}, undefined));
-  assert.isTrue(allowedFor({ T3CODE_TELEMETRY_ENABLED: "true" }, undefined));
-  assert.isFalse(allowedFor({ T3CODE_TELEMETRY_ENABLED: "false" }, undefined));
+  assert.isTrue(allowedFor({ SLWB_TELEMETRY_ENABLED: "true" }, undefined));
+  assert.isFalse(allowedFor({ SLWB_TELEMETRY_ENABLED: "false" }, undefined));
   assert.isFalse(allowedFor({ CI: "true" }, undefined));
-  assert.isTrue(allowedFor({ CI: "true", T3CODE_TELEMETRY_ENABLED: "true" }, undefined));
+  assert.isTrue(allowedFor({ CI: "true", SLWB_TELEMETRY_ENABLED: "true" }, undefined));
   assert.isFalse(
     allowedFor(
-      { T3CODE_TELEMETRY_ENABLED: "true" },
+      { SLWB_TELEMETRY_ENABLED: "true" },
       { organization: "Example Corp", lockedSettings: [], limits: { telemetry: false } },
     ),
   );

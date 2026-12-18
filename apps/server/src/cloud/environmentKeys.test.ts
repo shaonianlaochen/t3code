@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -13,6 +14,9 @@ import {
   getOrCreateEnvironmentKeyPairFromSecretStore,
   layer,
 } from "./environmentKeys.ts";
+
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 const layerServerSecretStore = () =>
   ServerSecretStore.layer.pipe(

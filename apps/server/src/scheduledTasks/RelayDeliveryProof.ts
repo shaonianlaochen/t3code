@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 // Trust relay headers only with a mint-key-signed proof; otherwise handle the webhook as a direct request.
 import { RelayHookDeliveryProofPayload } from "@t3tools/contracts/relay";
 import {
@@ -35,6 +36,10 @@ export class RelayDeliveryProof extends Context.Service<
 >()("t3/scheduledTasks/RelayDeliveryProof") {}
 
 const make = Effect.gen(function* () {
+  if (!T3_CONNECT_INCLUDED)
+    return RelayDeliveryProof.of({
+      verify: Effect.fn("RelayDeliveryProof.verify")(() => Effect.succeedNone),
+    });
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const signature = yield* Signature.Signature;

@@ -1,3 +1,4 @@
+import { makeUsageProbe } from "@t3tools/provider-core/server/usageLimits";
 import type {
   ProviderConsumeResetCreditOutcome,
   ServerProviderResetCreditOption,
@@ -207,22 +208,32 @@ const withClaudeHeaders = (token: string, version: string) =>
     "user-agent": `claude-cli/${version} (external, cli)`,
   });
 
+const shareCredits = makeUsageProbe<
+  ServerProviderResetCredits | undefined,
+  never,
+  HttpClient.HttpClient
+>();
 export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
   function* (configDir: string, version: string) {
     const token = yield* readAccessToken(configDir);
     if (!token) return undefined;
-    const client = yield* HttpClient.HttpClient;
-    const response = yield* client.execute(
-      HttpClientRequest.get(`${API_BASE}/api/oauth/usage`, {
-        urlParams: { cedar_ember: "1", skip_spend: "1" },
-      }).pipe(withClaudeHeaders(token, version)),
-    );
-    const body = yield* HttpClientResponse.schemaBodyJson(UsageResponse)(
-      yield* HttpClientResponse.filterStatusOk(response),
-    );
-    return claudeResetCreditsToContract(
-      body.cedar_ember,
-      DateTime.toEpochMillis(yield* DateTime.now),
+    return yield* shareCredits(
+      [token, version],
+      Effect.gen(function* () {
+        const client = yield* HttpClient.HttpClient;
+        const response = yield* client.execute(
+          HttpClientRequest.get(`${API_BASE}/api/oauth/usage`, {
+            urlParams: { cedar_ember: "1", skip_spend: "1" },
+          }).pipe(withClaudeHeaders(token, version)),
+        );
+        const body = yield* HttpClientResponse.schemaBodyJson(UsageResponse)(
+          yield* HttpClientResponse.filterStatusOk(response),
+        );
+        return claudeResetCreditsToContract(
+          body.cedar_ember,
+          DateTime.toEpochMillis(yield* DateTime.now),
+        );
+      }).pipe(Effect.orElseSucceed(() => undefined)),
     );
   },
   Effect.timeout("10 seconds"),

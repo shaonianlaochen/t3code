@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - node:path.win32 stands in for a Windows host in one test.
+import { vi } from "vite-plus/test";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -31,6 +32,13 @@ import {
   resolveLauncherPath,
 } from "./pinnedRuntime.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
+
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/distribution", async (original) => ({
+  ...(await original<typeof import("@t3tools/shared/distribution")>()),
+  trustedUpdates: true,
+}));
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 const version = "1.2.3";
 const archiveName = `t3-${version}-linux-x64.tar.gz`;

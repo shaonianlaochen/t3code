@@ -115,6 +115,22 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   Scope.Scope | ProviderHost.ProviderHost
 > {
   const host = yield* ProviderHost.ProviderHost;
+  const initialSettings = yield* input.getSettings;
+  const initialSnapshot = yield* input.initialSnapshot(initialSettings);
+  // Enabling a driver rebuilds its instance. Until then even a manual status
+  // refresh must not resolve installers, spawn a CLI or start background checks.
+  if (!initialSnapshot.enabled) {
+    const snapshot = Effect.succeed(initialSnapshot);
+    return {
+      resolveMaintenance: input.resolveMaintenance,
+      getSnapshot: snapshot,
+      isAwaitingFirstCheck: Effect.succeed(false),
+      refresh: snapshot,
+      refreshUsage: Effect.void,
+      streamChanges: Stream.empty,
+      applyUsageLimits: () => Effect.void,
+    } satisfies ManagedServerProvider;
+  }
   const refreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshQueued = yield* Ref.make<symbol | null>(null);
@@ -122,8 +138,6 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     PubSub.unbounded<ServerProvider>(),
     PubSub.shutdown,
   );
-  const initialSettings = yield* input.getSettings;
-  const initialSnapshot = yield* input.initialSnapshot(initialSettings);
   const snapshotStateRef = yield* Ref.make<ProviderSnapshotState>({
     snapshot: initialSnapshot,
     enrichmentGeneration: 0,

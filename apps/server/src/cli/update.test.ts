@@ -35,6 +35,13 @@ import {
   runUpdate,
 } from "./update.ts";
 
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/distribution", async (original) => ({
+  ...(await original<typeof import("@t3tools/shared/distribution")>()),
+  trustedUpdates: true,
+}));
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
+
 // lsof listing one process, so prune sees a process list in which no runtime is running.
 const unrelatedLsof = ProcessRunner.ProcessRunner.of({
   run: () =>

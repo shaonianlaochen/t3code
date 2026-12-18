@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import * as NodeNet from "node:net";
 
 import {
@@ -253,6 +254,21 @@ export class ConnectReachability extends Context.Service<
 >()("t3/cloud/ConnectReachability") {}
 
 const make = Effect.gen(function* () {
+  if (!T3_CONNECT_INCLUDED) {
+    return ConnectReachability.of({
+      latest: Effect.succeedNone,
+      check: DateTime.now.pipe(
+        Effect.map((now): EnvironmentConnectReachability => ({
+          status: "unreachable",
+          checkedAt: DateTime.formatIso(now),
+          cause: "not_linked",
+          reason: "T3 Connect is unavailable in this build.",
+          fix: "Pair using a direct address.",
+          hint: null,
+        })),
+      ),
+    });
+  }
   const runtime = yield* ManagedEndpointRuntime.CloudManagedEndpointRuntime;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const httpClient = yield* HttpClient.HttpClient;

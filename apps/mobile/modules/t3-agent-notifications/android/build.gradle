@@ -6,7 +6,21 @@ plugins {
 group = 'com.t3tools.agentnotifications'
 version = '0.0.0'
 
+def localAlerts = providers.gradleProperty("t3TailnetNotifications").orNull == "true"
+def distribution = new groovy.json.JsonSlurper().parse(rootProject.file("../../../packages/shared/src/distribution.json"))
+if (localAlerts != (!distribution.connect || System.getenv("T3CODE_TAILNET_NOTIFICATIONS") == "1")) {
+  throw new GradleException("Regenerate Android with the same T3CODE_TAILNET_NOTIFICATIONS setting as the bundle.")
+}
+
 android {
+  if (localAlerts) {
+    sourceSets.main {
+      java.setSrcDirs(["src/local/java"])
+      manifest.srcFile "src/local/AndroidManifest.xml"
+      res.srcDir "src/local/res"
+    }
+    sourceSets.test.java.setSrcDirs(["src/localTest/java"])
+  }
   namespace 'expo.modules.t3agentnotifications'
   defaultConfig {
     versionCode 1
@@ -18,8 +32,10 @@ android {
 }
 
 dependencies {
-  implementation project(':expo-notifications')
-  implementation 'com.google.firebase:firebase-messaging:25.0.1'
+  if (!localAlerts) {
+    implementation project(':expo-notifications')
+    implementation 'com.google.firebase:firebase-messaging:25.0.1'
+  }
   implementation 'androidx.core:core:1.17.0'
   implementation 'androidx.lifecycle:lifecycle-process:2.9.3'
   testImplementation 'junit:junit:4.13.2'

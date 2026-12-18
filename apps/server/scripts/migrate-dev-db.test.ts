@@ -1,3 +1,4 @@
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -443,6 +444,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
 
       // A live destination connection keeps uncheckpointed rows in the WAL;
       // the rejected run must leave those bytes alone.
+      checkStateOwner((yield* Path.Path).join(destDir, "userdata"), true);
       const destination = yield* createFixtureSource(destDir);
       yield* withDatabase(
         destination,
@@ -513,6 +515,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
         }),
       );
 
+      checkStateOwner((yield* Path.Path).join(destDir, "userdata"), true);
       const destination = yield* createFixtureSource(destDir);
       const sourceBefore = yield* fs.readFile(source);
       const destinationBefore = yield* fs.readFile(destination);

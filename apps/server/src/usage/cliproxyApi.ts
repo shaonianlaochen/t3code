@@ -367,6 +367,12 @@ const HUB_PROVIDERS = new Map<string, HubProvider>([
   ],
 ]);
 
+export function managementUrl(base: URL, path: string) {
+  const root = new URL(base);
+  root.pathname = root.pathname.replace(/(\/management\.html)?\/?$/i, "/");
+  return new URL(`v0/management/${path}`, root).href;
+}
+
 export const makeCliproxyApi = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
@@ -405,8 +411,7 @@ export const makeCliproxyApi = Effect.gen(function* () {
         });
       }
       // Users often paste the hub's web panel URL, which ends in management.html.
-      base.pathname = base.pathname.replace(/(\/management\.html)?\/?$/i, "/");
-      return new URL(`v0/management/${path}`, base).toString();
+      return managementUrl(base, path);
     });
     const request = (
       body === undefined ? HttpClientRequest.get(url) : HttpClientRequest.post(url)

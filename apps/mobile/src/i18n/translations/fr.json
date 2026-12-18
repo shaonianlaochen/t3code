@@ -5816,5 +5816,14 @@
   "7385ca17ce898a69": "Sous-agents en cours",
   "f1fe5ff1f4c8bef4": "Maintenez un élément pour le faire glisser vers une autre ligne, ou vers Masqué pour le masquer. Touchez le titre, Branche ou Environnement pour changer son affichage.",
   "0d42104c6921fb4a": "Une ligne",
-  "c799f2ecb8c6429a": "Sur deux lignes"
+  "c799f2ecb8c6429a": "Sur deux lignes",
+  "aa80b4a0f8102158": "En pause jusqu’à la reconnexion de l’hôte sélectionné",
+  "30a950fbb5eb3695": "Connectez-vous via Tailscale pour activer les alertes",
+  "d744e01af9282533": "Adresse VPN partagée. Activez uniquement si {host} est votre hôte Tailscale.",
+  "05eaacdc1245f8b5": "Connexion via {host}",
+  "34649337e175f16f": "Alertes Tailscale",
+  "1860cb875870c03c": "Les alertes utilisent la connexion active de cet appareil. Si Android suspend l’application, les alertes non lues peuvent arriver après la reconnexion.",
+  "4f7875288658be2e": "Associez un environnement pour activer les alertes.",
+  "2df93eb7f301e5c4": "Alertes désactivées. Vérifiez les autorisations de notification et le stockage, puis réessayez.",
+  "5885e82bf4666358": "Canaux de notification Android"
 }

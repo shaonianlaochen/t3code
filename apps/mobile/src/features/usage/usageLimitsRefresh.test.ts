@@ -7,6 +7,7 @@ import { expect, it, vi } from "vite-plus/test";
 type RefreshResult = AsyncResult.AsyncResult<void, string>;
 
 const state = vi.hoisted(() => ({
+  payloads: vi.fn(),
   refresh: (_environmentId: string): Promise<RefreshResult> => {
     throw new Error("refresh not set up");
   },
@@ -24,7 +25,7 @@ vi.mock("../../state/server", async () => {
             readonly input?: { readonly limitsOnly?: boolean };
           },
         ) => {
-          expect(input.input).toEqual({ limitsOnly: true });
+          state.payloads(input.input);
           return Effect.promise(() => state.refresh(input.environmentId)).pipe(
             Effect.flatMap((result) =>
               result._tag === "Failure" ? Effect.failCause(result.cause) : Effect.void,
@@ -131,4 +132,16 @@ it("keeps an environment id containing a comma as one environment", async () => 
   pending.resolve(failure);
   await refreshEnvironmentLimits(registry, id);
   expect(failures([id])).toEqual([id]);
+});
+
+it("requests a fresh global check only for manual refreshes", async () => {
+  const id = EnvironmentId.make("mobile-global-refresh");
+  const { registry } = setup(async () => success);
+  state.payloads.mockClear();
+  await refreshEnvironmentLimits(registry, id, { automatic: true });
+  await refreshEnvironmentLimits(registry, id);
+  expect(state.payloads.mock.calls).toEqual([
+    [{ limitsOnly: true }],
+    [{ limitsOnly: true, fresh: true }],
+  ]);
 });

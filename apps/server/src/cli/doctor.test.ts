@@ -43,6 +43,10 @@ it.effect("doctor --dry-run leaves the data directory and uploads alone", () =>
     const attachmentsDir = path.join(stateDir, "attachments");
     const upload = path.join(attachmentsDir, "upload.part");
     yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(stateDir, ".distribution-id"),
+      "io.github.shaonianlaochen.workbench",
+    );
     yield* fs.writeFileString(upload, "partial upload");
     yield* fs.utimes(upload, 0, 0);
     yield* TestClock.setTime(2 * 60 * 60 * 1_000);
@@ -61,8 +65,8 @@ it.effect("doctor --dry-run leaves the data directory and uploads alone", () =>
         ConfigProvider.layer(
           ConfigProvider.fromEnv({
             env: {
-              T3CODE_PORT: "3773",
-              T3CODE_TRACE_FILE: path.join(baseDir, "trace", "trace.ndjson"),
+              SLWB_PORT: "3773",
+              SLWB_TRACE_FILE: path.join(baseDir, "trace", "trace.ndjson"),
             },
           }),
         ),
@@ -72,6 +76,7 @@ it.effect("doctor --dry-run leaves the data directory and uploads alone", () =>
     assert.isTrue(yield* fs.exists(upload));
     assert.deepEqual(yield* fs.readDirectory(baseDir), ["userdata"]);
     assert.deepEqual((yield* fs.readDirectory(stateDir)).toSorted(), [
+      ".distribution-id",
       "attachments",
       "statev2.sqlite",
     ]);

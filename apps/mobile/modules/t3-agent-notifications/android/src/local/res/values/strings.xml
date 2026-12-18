@@ -1,0 +1,7 @@
+<resources>
+  <string name="tailnet_approval">Approval needed</string>
+  <string name="tailnet_input">Input needed</string>
+  <string name="tailnet_failed">Run failed</string>
+  <string name="tailnet_completed">Run completed</string>
+  <string name="tailnet_summary">Unread alerts</string>
+</resources>

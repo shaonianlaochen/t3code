@@ -1,3 +1,4 @@
+import { shareRequest } from "@t3tools/provider-core/server/usageLimits";
 import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   HttpQuotaResponse,
@@ -19,6 +20,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -33,7 +35,7 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
-import { makeCliproxyApi } from "./cliproxyApi.ts";
+import { makeCliproxyApi, managementUrl } from "./cliproxyApi.ts";
 import { isLoopbackHost } from "./loopbackHost.ts";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
@@ -151,6 +153,7 @@ export const make = Effect.gen(function* () {
   const readSource = Effect.fn("UsageLimitSources.readSource")(function* (
     id: UsageLimitSourceId,
     config: UsageLimitSourceConfig,
+    managementKey: string,
   ) {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     const url = URL.parse(config.url);
@@ -166,7 +169,6 @@ export const make = Effect.gen(function* () {
         : {}),
       checkedAt,
     } as const;
-    const managementKey = yield* readManagementKey(config);
     if (config.kind === "http") {
       if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) {
         return { ...base, accounts: [], error: "Invalid HTTP quota source URL." };
@@ -231,57 +233,106 @@ export const make = Effect.gen(function* () {
 
   // Serialize refreshes so slow old-settings reads cannot resurrect removed sources after newer refreshes.
   const refreshLock = yield* Semaphore.make(1);
-  const refresh = Effect.gen(function* () {
-    const settings = yield* settingsService.getSettings.pipe(
-      Effect.orElseSucceed((): ServerSettings | null => null),
-    );
-    const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
-      ([, config]) => config.enabled,
-    );
-    const snapshots = yield* Effect.forEach(
-      entries,
-      ([id, config]) => readSource(id as UsageLimitSourceId, config),
-      { concurrency: "unbounded" },
-    );
-    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
-  }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
-
   const triggerHttpRefresh = Effect.fn("UsageLimitSources.triggerHttpRefresh")(function* (
-    config: UsageLimitSourceConfig,
+    url: URL,
+    managementKey: string,
   ) {
-    if (config.kind !== "http") return;
-    const url = URL.parse(config.url);
-    if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return;
-    // State-mutating refresh requires HTTPS off loopback and a non-empty auth key.
-    if (url.protocol !== "https:" && !isLoopbackHost(url.hostname)) return;
-    const managementKey = yield* readManagementKey(config);
     if (managementKey.length === 0) return;
-    const refreshUrl = new URL("/refresh", url.origin);
-    const request = HttpClientRequest.post(refreshUrl).pipe(
+    if (url.protocol !== "https:" && !isLoopbackHost(url.hostname)) return;
+    const request = HttpClientRequest.post(new URL("/refresh", url.origin)).pipe(
       HttpClientRequest.setHeader("Accept", "application/json"),
       HttpClientRequest.setHeader("Authorization", `Bearer ${managementKey}`),
     );
-    yield* http
+    const result = yield* http
       .execute(request)
       .pipe(
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
         Effect.timeout("30 seconds"),
-        Effect.ignore,
+        Effect.result,
       );
+    if (result._tag === "Failure")
+      return "HTTP quota refresh failed. Showing the last available reading.";
+    if (result.success.headers["x-quota-refresh-skipped"])
+      return "HTTP quota refresh skipped during cooldown.";
+    return undefined;
   });
 
-  const forceRefreshHttp = Effect.gen(function* () {
-    const settings = yield* settingsService.getSettings.pipe(
-      Effect.orElseSucceed((): ServerSettings | null => null),
-    );
-    const httpEntries = Object.entries(settings?.usageLimitSources ?? {}).filter(
-      ([, config]) => config.enabled && config.kind === "http",
-    );
-    yield* Effect.forEach(httpEntries, ([, config]) => triggerHttpRefresh(config), {
-      concurrency: "unbounded",
-      discard: true,
-    });
-  }).pipe(Effect.andThen(refresh), Effect.ignoreCause({ log: true }));
+  const refreshSources = Effect.fn("UsageLimitSources.refreshSources")(
+    function* (manual: boolean) {
+      const settings = yield* settingsService.getSettings.pipe(
+        Effect.orElseSucceed((): ServerSettings | null => null),
+      );
+      const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
+        ([, config]) => config.enabled,
+      );
+      const post = shareRequest<string | undefined>();
+      const read = shareRequest<UsageLimitSourceSnapshot>();
+      const previous = yield* Ref.get(stateRef);
+      const results = entries.map(([id]) => previous.find((s) => s.id === id));
+      const updates = Semaphore.makeUnsafe(1);
+      const commit = () => publish(results.filter((s) => s !== undefined));
+      if (entries.length === 0) return yield* publish([]);
+      yield* Effect.forEach(
+        entries,
+        ([rawId, config], index) =>
+          Effect.gen(function* () {
+            const id = rawId as UsageLimitSourceId;
+            const url = URL.parse(config.url);
+            if (url) url.hash = "";
+            const key = yield* readManagementKey(config);
+            const load = readSource(id, config, key);
+            if (
+              !url ||
+              !/^https?:$/.test(url.protocol) ||
+              url.username ||
+              url.password ||
+              (!key && typeof config.managementKey !== "string")
+            )
+              return yield* load;
+            const error =
+              manual && config.kind === "http"
+                ? yield* post(url.origin, key, triggerHttpRefresh(url, key))
+                : undefined;
+            const endpoint =
+              config.kind === "cliproxy"
+                ? managementUrl(url, "auth-files")
+                : (Option.getOrUndefined(HttpClientRequest.toUrl(HttpClientRequest.get(url)))
+                    ?.href ?? url.href);
+            const snapshot = yield* read(config.kind + " " + endpoint, key, load);
+            return {
+              ...snapshot,
+              id,
+              label: sourceLabel(id, config),
+              ...(error && !snapshot.error ? { error } : {}),
+            };
+          }).pipe(
+            Effect.catchDefect(() =>
+              Effect.map(DateTime.now, (now) => ({
+                id: rawId as UsageLimitSourceId,
+                kind: config.kind,
+                label: sourceLabel(rawId, config),
+                checkedAt: DateTime.formatIso(now),
+                accounts: [],
+                error: "Could not refresh quota source.",
+              })),
+            ),
+            Effect.flatMap((snapshot) =>
+              Effect.suspend(() => {
+                results[index] = keepLastGoodReadings(previous, [snapshot])[0];
+                return manual ? commit() : Effect.void;
+              }).pipe(updates.withPermits(1)),
+            ),
+          ),
+        { concurrency: "unbounded", discard: true },
+      );
+      if (!manual) yield* commit();
+    },
+    refreshLock.withPermits(1),
+    Effect.ignoreCause({ log: true }),
+  );
+  const refresh = refreshSources(false);
+  const forceRefreshHttp = refreshSources(true);
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
@@ -306,7 +357,7 @@ export const make = Effect.gen(function* () {
       input.creditId,
     );
     // A redemption changes the reading, so a refused re-read must not bring back the one before it.
-    const snapshot = yield* readSource(input.sourceId, config);
+    const snapshot = yield* readSource(input.sourceId, config, managementKey);
     const previous = yield* Ref.get(stateRef);
     yield* publish(previous.map((source) => (source.id === input.sourceId ? snapshot : source)));
     return result;

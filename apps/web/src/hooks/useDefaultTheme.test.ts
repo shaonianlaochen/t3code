@@ -134,7 +134,7 @@ describe("adopting both defaults together", () => {
   it("defers theme adoption when persisting the mode generation fails", () => {
     let failOnce = true;
     stubWindowStorage((store, key, value) => {
-      if (failOnce && key.startsWith("t3code:default-appearance-applied:v1:")) {
+      if (failOnce && key.startsWith("slwb:default-appearance-applied:v1:")) {
         failOnce = false;
         throw new Error("storage write failed");
       }

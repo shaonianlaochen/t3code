@@ -5822,5 +5822,14 @@
   "7385ca17ce898a69": "Körande subagenter",
   "f1fe5ff1f4c8bef4": "Tryck och håll på ett objekt för att dra det till en annan rad, eller till Dolda för att dölja det. Tryck på titeln, Gren eller Miljö för att ändra hur det visas.",
   "0d42104c6921fb4a": "En rad",
-  "c799f2ecb8c6429a": "Radbryt till två rader"
+  "c799f2ecb8c6429a": "Radbryt till två rader",
+  "aa80b4a0f8102158": "Pausat tills den valda slutpunkten återansluts",
+  "30a950fbb5eb3695": "Anslut via Tailscale för att aktivera aviseringar",
+  "d744e01af9282533": "Delad VPN-adress. Aktivera endast om {host} är din Tailscale-slutpunkt.",
+  "05eaacdc1245f8b5": "Ansluten via {host}",
+  "34649337e175f16f": "Tailscale-aviseringar",
+  "1860cb875870c03c": "Aviseringar använder enhetens aktiva anslutning. Om Android pausar appen kan olästa aviseringar komma efter återanslutning.",
+  "4f7875288658be2e": "Parkoppla en miljö för att aktivera aviseringar.",
+  "2df93eb7f301e5c4": "Aviseringar är avstängda. Kontrollera behörigheten och lagringsutrymmet och försök igen.",
+  "5885e82bf4666358": "Androids aviseringskanaler"
 }

@@ -26,7 +26,10 @@ export async function refreshEnvironmentLimits(
       runAtomCommand(
         registry,
         serverEnvironment.refreshProviders,
-        { environmentId, input: { limitsOnly: true } },
+        {
+          environmentId,
+          input: options.automatic ? { limitsOnly: true } : { limitsOnly: true, fresh: true },
+        },
         { reportFailure: false },
       ),
     options.automatic,

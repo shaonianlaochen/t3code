@@ -1,3 +1,6 @@
+import * as Context from "effect/Context";
+import * as Semaphore from "effect/Semaphore";
+import * as Equal from "effect/Equal";
 import type {
   ProviderUsageLimitsUpdate,
   ServerProviderUsageLimits,
@@ -144,3 +147,40 @@ export const withUsageAccess = <E, R>(
   read: Effect.Effect<ServerProviderUsageLimits, E, R>,
 ): Effect.Effect<ServerProviderUsageLimits, E, R> =>
   Effect.flatMap(usageAccess, (allowed) => (allowed ? read : needsUsageAccessLimits));
+
+// Only share identical authorized operations within this pass. Never serialize the credential.
+export function shareRequest<A, E = never, R = never>() {
+  const requests: Array<{ endpoint: string; key: unknown; run: Effect.Effect<A, E, R> }> = [];
+  const lock = Semaphore.makeUnsafe(1);
+  return (endpoint: string, key: unknown, request: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const existing = requests.find((r) => r.endpoint === endpoint && Equal.equals(r.key, key));
+      if (existing) return existing.run;
+      const run = yield* Effect.cached(request);
+      requests.push({ endpoint, key, run });
+      return run;
+    }).pipe(lock.withPermits(1), Effect.flatten);
+}
+
+const round = Context.Reference<object | undefined>("t3/provider/UsageRefreshRound", {
+  defaultValue: () => undefined,
+});
+
+export function withUsageRefresh<A, E, R>(effect: Effect.Effect<A, E, R>) {
+  return Effect.suspend(() => Effect.provideService(effect, round, {}));
+}
+
+// Each adapter owns a typed cache. Outside a global refresh, probes stay independent.
+export function makeUsageProbe<A, E = never, R = never>() {
+  const rounds = new WeakMap<object, ReturnType<typeof shareRequest<A, E, R>>>();
+  return (identity: unknown, read: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(round, (current) => {
+      if (!current) return read;
+      let share = rounds.get(current);
+      if (!share) {
+        share = shareRequest<A, E, R>();
+        rounds.set(current, share);
+      }
+      return share("", identity, read);
+    });
+}

@@ -1,3 +1,4 @@
+import { trustedUpdates } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { pathSetupCommand, resolveCommandPath } from "@t3tools/shared/shell";
 import * as Console from "effect/Console";
@@ -45,6 +46,8 @@ const standaloneRuntime = Effect.gen(function* () {
 
 /** Installs this runtime as the `t3` command the way the install scripts do, replacing only our own launcher. */
 export const installCli = Effect.fn("cli.install.install")(function* () {
+  if (!trustedUpdates)
+    return yield* new CliInstallError({ reason: "CLI installation is disabled in this build." });
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
@@ -310,7 +313,7 @@ export const offerCliInstall = Effect.fn("cli.install.offer")(function* <E, R, E
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
-  if (!input.interactive || environment.CI || environment.SUDO_USER) return true;
+  if (!trustedUpdates || !input.interactive || environment.CI || environment.SUDO_USER) return true;
   if (environment.TERM === "dumb") return true;
   // `npx --yes` asks for no prompts; npm passes it on to the command as npm_config_yes.
   if (environment.npm_config_yes === "true") return true;

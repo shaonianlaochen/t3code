@@ -1075,7 +1075,7 @@ it.live.each([
             new WebSocket(
               `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}`,
               {
-                origin: "t3code://app",
+                origin: "slwb://app",
               },
             ),
         ),
@@ -2698,6 +2698,7 @@ const acpSessionTags = [
   WS_METHODS.serverListAcpRegistrySessions,
   WS_METHODS.serverImportAcpRegistrySession,
   WS_METHODS.serverDeleteAcpRegistrySession,
+  WS_METHODS.serverSearchAcpRegistry,
   WS_METHODS.serverPrepareAcpRegistryAgent,
 ] as const;
 const acpSessionRpcs = WsRpcGroup.omit(
@@ -3121,11 +3122,14 @@ const layerWorkflowRpcTest = Layer.mergeAll(
 const makeAcpRegistryClient = Effect.fn("test.makeAcpRegistryClient")(function* (
   calls: Array<string>,
   options: {
+    readonly readOnly?: boolean;
     readonly nativeSessions?: { readonly canList: boolean };
     readonly managedPolicy?: ManagedPolicySummary;
   },
 ) {
-  const scopes = [AuthOrchestrationReadScope, AuthProvidersManageScope];
+  const scopes = options.readOnly
+    ? [AuthOrchestrationReadScope]
+    : [AuthOrchestrationReadScope, AuthProvidersManageScope];
   const instance = {
     driverKind: acpDriver,
     snapshot: { getSnapshot: Effect.succeed({ nativeSessions: options.nativeSessions }) },
@@ -3143,6 +3147,11 @@ const makeAcpRegistryClient = Effect.fn("test.makeAcpRegistryClient")(function* 
     Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
     ServerSettings.layerTest({}, options.managedPolicy),
     Layer.mock(AcpRegistrySupport.AcpRegistryCatalog)({
+      search: () =>
+        Effect.sync(() => {
+          calls.push("search");
+          return { agents: [] };
+        }),
       prepare: ({ agentId }) =>
         Effect.sync(() => calls.push(`prepare:${agentId}`)).pipe(
           Effect.as({ agentId, version: "1.0.0", distribution: "npx", prepared: true } as const),
@@ -3219,6 +3228,15 @@ it.effect("preparing an ACP Registry agent follows the policy's allowed provider
     });
 
     const excluded = yield* makeAcpRegistryClient(calls, { managedPolicy: policy() });
+    const reader = yield* makeAcpRegistryClient(calls, { readOnly: true });
+    const denied = yield* reader[WS_METHODS.serverSearchAcpRegistry]({ query: "agent" }).pipe(
+      Effect.flip,
+    );
+    assert.strictEqual(denied._tag, "EnvironmentAuthorizationError");
+    const blocked = yield* excluded[WS_METHODS.serverSearchAcpRegistry]({ query: "agent" }).pipe(
+      Effect.flip,
+    );
+    assert.strictEqual(blocked._tag, "AcpRegistryOperationError");
     const refused = yield* excluded[WS_METHODS.serverPrepareAcpRegistryAgent]({
       agentId: "example-agent",
     }).pipe(Effect.flip);
@@ -3231,10 +3249,11 @@ it.effect("preparing an ACP Registry agent follows the policy's allowed provider
     const included = yield* makeAcpRegistryClient(calls, {
       managedPolicy: policy("acpRegistry"),
     });
+    yield* included[WS_METHODS.serverSearchAcpRegistry]({ query: "agent" });
     yield* included[WS_METHODS.serverPrepareAcpRegistryAgent]({ agentId: "example-agent" });
     const unmanaged = yield* makeAcpRegistryClient(calls, {});
     yield* unmanaged[WS_METHODS.serverPrepareAcpRegistryAgent]({ agentId: "example-agent" });
-    assert.deepEqual(calls, ["prepare:example-agent", "prepare:example-agent"]);
+    assert.deepEqual(calls, ["search", "prepare:example-agent", "prepare:example-agent"]);
   }).pipe(Effect.provide(layerWorkflowRpcTest)),
 );
 

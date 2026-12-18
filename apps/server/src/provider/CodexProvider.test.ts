@@ -1,3 +1,6 @@
+import { withUsageRefresh } from "@t3tools/provider-core/server/usageLimits";
+import { CodexSettings } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -16,12 +19,16 @@ import {
   codexCustomEndpoint,
   codexRoutesSpendNativeQuota,
   makeCodexSkillsProbe,
+  makeCodexAppServerHelper,
+  probeCodexUsageLimits,
   mapCodexModelCapabilities,
 } from "./CodexProvider.ts";
 
+const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
 function makeFakeCodexAppServers() {
   const helpers: Array<{
     readonly codexHome: unknown;
+    readonly pluginsDisabled: boolean;
     readonly crash: Effect.Effect<void>;
     readonly requests: Array<unknown>;
     closed: boolean;
@@ -35,12 +42,18 @@ function makeFakeCodexAppServers() {
         Effect.asVoid,
       );
       const helper = {
+        pluginsDisabled:
+          command._tag === "StandardCommand" &&
+          command.args.includes("features.plugins=false") &&
+          !command.args.includes("plugins") &&
+          !command.args.includes("--enable=plugins"),
         codexHome: command._tag === "StandardCommand" ? command.options.env?.CODEX_HOME : undefined,
         crash,
         requests: [] as Array<unknown>,
         closed: false,
       };
       helpers.push(helper);
+      const workspaceId = "workspace-" + helpers.length;
       yield* Effect.addFinalizer(() => Effect.sync(() => (helper.closed = true)));
       const respond = (id: unknown, result: unknown) =>
         Queue.offer(output, new TextEncoder().encode(`${JSON.stringify({ id, result })}\n`));
@@ -70,7 +83,25 @@ function makeFakeCodexAppServers() {
                   userAgent: "codex/0.0.0",
                 });
               }
+              if (frame.method === "account/read")
+                return respond(frame.id, {
+                  account: { type: "chatgpt", email: "example@example.invalid", planType: "pro" },
+                  requiresOpenaiAuth: true,
+                });
+              if (frame.method === "config/read")
+                return respond(frame.id, { config: {}, origins: {} });
               helper.requests.push(frame.params);
+              if (frame.method === "account/rateLimits/read")
+                return respond(frame.id, {
+                  rateLimits: {
+                    limitId: "codex",
+                    planType: "pro",
+                    primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: 2e9 },
+                  },
+                  rateLimitsByLimitId: null,
+                  rateLimitResetCredits: null,
+                  accountId: workspaceId,
+                });
               return respond(frame.id, {
                 data: (frame.params?.cwds ?? []).map((cwd) => ({
                   cwd,
@@ -117,6 +148,7 @@ it.effect("reuses one Codex skills helper per launch until it idles out", () =>
     assert.deepStrictEqual(yield* read("/alpha"), ["skill-in-/alpha"]);
     assert.deepStrictEqual(yield* read("/beta"), ["skill-in-/beta"]);
     assert.strictEqual(helpers.length, 1);
+    assert.isFalse(helpers[0]!.pluginsDisabled);
     assert.deepStrictEqual(helpers[0]!.requests, [
       { cwds: ["/alpha"], forceReload: true },
       { cwds: ["/beta"], forceReload: true },
@@ -340,3 +372,77 @@ it("reports native quota only for an OpenAI login on a native route", () => {
   assert.strictEqual(codexCustomEndpoint({ openai_base_url: "https://chatgpt.com/x" }), undefined);
   assert.strictEqual(codexCustomEndpoint({}), undefined);
 });
+
+it.effect("keeps the quota helper warm while allowing plugin discovery for the same launch", () =>
+  Effect.gen(function* () {
+    const { helpers, spawner } = makeFakeCodexAppServers();
+    const helper = yield* makeCodexAppServerHelper().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const launch = {
+      binaryPath: "codex",
+      homePath: "/first",
+      environment: {},
+      launchArgs: "--enable plugins",
+    };
+    const read = helper.withClient({ ...launch, skipPluginSync: true }, () => Effect.void);
+    const skills = yield* makeCodexSkillsProbe(helper).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    yield* read;
+    yield* skills({ ...launch, cwd: "/alpha" });
+    yield* read;
+    assert.deepStrictEqual(
+      helpers.map((h) => [h.pluginsDisabled, h.closed]),
+      [
+        [true, false],
+        [false, false],
+      ],
+    );
+    yield* skills({ ...launch, homePath: "/second", cwd: "/beta" });
+    assert.deepStrictEqual(
+      helpers.map((h) => h.closed),
+      [true, true, false],
+    );
+  }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
+);
+
+it.effect("does not reuse usage after a helper switches workspace with the same email", () =>
+  Effect.gen(function* () {
+    const { helpers, spawner } = makeFakeCodexAppServers();
+    const helper = yield* makeCodexAppServerHelper().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const codexSettings = yield* decodeCodexSettings({ enabled: true });
+    const read = probeCodexUsageLimits({
+      helper,
+      codexSettings,
+      environment: { T3CODE_CODEX_LAUNCH_ARGS: "--enable=plugins" },
+    });
+    yield* withUsageRefresh(
+      Effect.gen(function* () {
+        const first = yield* read;
+        assert.deepStrictEqual(yield* read, first);
+        yield* helper.invalidateAll;
+        const second = yield* read;
+        assert.equal(
+          first && "auth" in first && first.auth && "workspaceId" in first.auth
+            ? first.auth.workspaceId
+            : undefined,
+          "workspace-1",
+        );
+        assert.equal(
+          second && "auth" in second && second.auth && "workspaceId" in second.auth
+            ? second.auth.workspaceId
+            : undefined,
+          "workspace-2",
+        );
+        assert.isTrue(helpers.every((h) => h.pluginsDisabled));
+        assert.deepStrictEqual(
+          helpers.map((h) => h.requests.length),
+          [1, 1],
+        );
+      }),
+    );
+  }).pipe(Effect.scoped),
+);

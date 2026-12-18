@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
   isListedThreadLineage,
@@ -426,6 +427,14 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
 
 /** @public */
 export const make = Effect.gen(function* () {
+  if (!T3_CONNECT_INCLUDED) {
+    return AgentAwarenessRelay.of({
+      publishThread: Effect.fn("AgentAwarenessRelay.publishThread")(() => Effect.void),
+      drain: Effect.void,
+      requestCatchUp: Effect.fn("AgentAwarenessRelay.requestCatchUp")(() => Effect.void),
+      start: Effect.fn("AgentAwarenessRelay.start")(() => Effect.void),
+    });
+  }
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const threads = yield* ThreadManagement.ThreadManagementService;

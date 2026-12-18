@@ -308,7 +308,7 @@ describe("installRelayTelemetryEnabled", () => {
 
   it.effect("defaults relay telemetry off and requires explicit opt-in", () =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "false" }), {
+      assert.deepEqual(yield* relayTelemetryEnabled({ SLWB_TELEMETRY_ENABLED: "false" }), {
         beforeDiscovery: false,
         afterDiscovery: false,
       });
@@ -316,13 +316,13 @@ describe("installRelayTelemetryEnabled", () => {
         beforeDiscovery: false,
         afterDiscovery: false,
       });
-      assert.deepEqual(yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "true" }), {
+      assert.deepEqual(yield* relayTelemetryEnabled({ SLWB_TELEMETRY_ENABLED: "true" }), {
         beforeDiscovery: null,
         afterDiscovery: true,
       });
       assert.deepEqual(
-        yield* relayTelemetryEnabled({ T3CODE_TELEMETRY_ENABLED: "true" }, undefined, {
-          T3CODE_TELEMETRY_ENABLED: "false",
+        yield* relayTelemetryEnabled({ SLWB_TELEMETRY_ENABLED: "true" }, undefined, {
+          SLWB_TELEMETRY_ENABLED: "false",
         }),
         { beforeDiscovery: null, afterDiscovery: false },
       );
@@ -340,15 +340,15 @@ describe("installRelayTelemetryEnabled", () => {
         return (yield* relayTelemetryEnabled(...args)).afterDiscovery;
       };
       assert.isFalse(
-        yield* after({ T3CODE_TELEMETRY_ENABLED: "true" }, policy({ telemetry: false })),
+        yield* after({ SLWB_TELEMETRY_ENABLED: "true" }, policy({ telemetry: false })),
       );
       assert.isTrue(
-        yield* after({ T3CODE_TELEMETRY_ENABLED: "true" }, policy({ webhookTasks: false })),
+        yield* after({ SLWB_TELEMETRY_ENABLED: "true" }, policy({ webhookTasks: false })),
       );
       // A policy that cannot be read fails closed.
       assert.isFalse(
         yield* after(
-          { T3CODE_TELEMETRY_ENABLED: "true" },
+          { SLWB_TELEMETRY_ENABLED: "true" },
           new ManagedPolicyFileError({ path: "/test", reason: "bad JSON" }),
         ),
       );

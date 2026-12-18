@@ -1,3 +1,4 @@
+import { brand } from "@t3tools/shared/distribution";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { pipe } from "effect/Function";
@@ -704,7 +705,7 @@ export function AddEnvironmentDialog({
                 ? gt(
                     "Create a pairing code on {environment}, in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here.",
                     { environment: prefill.label },
-                  )
+                  ).replace("t3 auth pairing create", brand.command + " auth pairing create")
                 : gt("Pair another environment to this client.")}
           </DialogDescription>
         </DialogHeader>

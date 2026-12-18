@@ -1,3 +1,4 @@
+const distribution = require("../../packages/shared/src/distribution.json");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -20,8 +21,24 @@ const generatedDeviceStreamRoot = path.join(__dirname, ".generated", "device-str
 const generatedPreviewStreamRoot = path.join(__dirname, ".generated", "preview-stream");
 
 config.watchFolders = [...new Set([...(config.watchFolders ?? []), workspaceRoot])];
+const defaultResolve = config.resolver?.resolveRequest;
 config.resolver = {
   ...config.resolver,
+  resolveRequest(context, name, platform) {
+    if (
+      platform === "android" &&
+      (!distribution.connect || process.env.T3CODE_TAILNET_NOTIFICATIONS === "1")
+    ) {
+      if (name === "@t3tools/shared/connectBuild" || name.endsWith("/remoteRegistration")) {
+        return {
+          type: "sourceFile",
+          filePath: require.resolve("./src/features/agent-awareness/localBuild.ts"),
+        };
+      }
+      if (name === "expo-notifications" || name.startsWith("@clerk/")) return { type: "empty" };
+    }
+    return (defaultResolve ?? context.resolveRequest)(context, name, platform);
+  },
   blockList: [
     ...(Array.isArray(config.resolver?.blockList)
       ? config.resolver.blockList

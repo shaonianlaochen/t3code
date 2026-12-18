@@ -1,3 +1,4 @@
+import { brand, attribution } from "@t3tools/shared/distribution";
 import { T, useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -34,6 +35,12 @@ export function SettingsAboutRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <View className="gap-1">
+          <Text className="text-lg font-semibold text-foreground">
+            {brand.name} · {brand.zh}
+          </Text>
+          <Text className="text-sm text-foreground-muted">{attribution}</Text>
+        </View>
         <AppSettingsSection />
       </ScrollView>
     </SettingsScreen>

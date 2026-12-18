@@ -1,0 +1,26 @@
+{
+  "connect": false,
+  "brand": {
+    "name": "Lio",
+    "zh": "小璃",
+    "command": "lio",
+    "crew": "Lio Crew",
+    "harness": "Lio Harness"
+  },
+  "runtime": {
+    "id": "io.github.shaonianlaochen.workbench",
+    "namespace": "slwb",
+    "homeVariable": "SLWB_HOME",
+    "port": 43773,
+    "setupPort": 43774,
+    "devPort": 43775,
+    "webDevPort": 5833
+  },
+  "release": {
+    "channel": "local",
+    "repository": null,
+    "signer": null,
+    "assetsApproved": false,
+    "automaticUpdates": false
+  }
+}

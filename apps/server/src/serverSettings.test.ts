@@ -1474,6 +1474,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           providerInstances: {
             [instanceId]: {
               driver: ProviderDriverKind.make("antigravity"),
+              enabled: true,
               config: { apiKey: "config-secret" },
               environment: [
                 { name: "API_TOKEN", value: "env-secret", sensitive: true },
@@ -1630,9 +1631,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         config.settingsPath,
         JSON.stringify({
           providerInstances: {
-            antigravity: { driver: "antigravity", config: { apiKey: "legacy-api-key" } },
+            antigravity: {
+              driver: "antigravity",
+              enabled: true,
+              config: { apiKey: "legacy-api-key" },
+            },
             opencode: {
               driver: "opencode",
+              enabled: true,
               config: { serverUrl: "http://127.0.0.1:4096", serverPassword: "legacy-password" },
             },
           },
@@ -1930,6 +1936,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("defers idle instance secrets until the instance is enabled in a project", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const id = ProviderInstanceId.make("idle");
+      const project = ProjectId.make("project");
+      const saved = yield* service.updateSettings({
+        providerInstances: {
+          [id]: {
+            driver: ProviderDriverKind.make("opencode"),
+            enabled: false,
+            config: { serverUrl: "http://127.0.0.1:4096", serverPassword: "test-pass" },
+            environment: [{ name: "TOKEN", value: "test-token", sensitive: true }],
+          },
+        },
+      });
+      assert.propertyVal(saved.providerInstances[id]?.config, "serverPassword", SECRET_REDACTED);
+      assert.equal(saved.providerInstances[id]?.environment?.[0]?.value, "");
+      const enabled = yield* service.updateSettings({
+        projectSettingsOverrides: { [project]: { providerInstances: { [id]: { enabled: true } } } },
+      });
+      assert.propertyVal(enabled.providerInstances[id]?.config, "serverPassword", "test-pass");
+      assert.equal(enabled.providerInstances[id]?.environment?.[0]?.value, "test-token");
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("a kept secret is dropped when the address it is sent to changes", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;
@@ -1949,6 +1980,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         providerInstances: {
           [openCode]: {
             driver: ProviderDriverKind.make("opencode"),
+            enabled: true,
             config: { serverUrl: input.serverUrl, serverPassword: input.secret },
           },
         },
@@ -2680,6 +2712,48 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerSettings));
   });
 
+  it.effect("loads a disabled instance without reading the unavailable secret store", () => {
+    const store = Layer.mock(ServerSecretStore.ServerSecretStore)({
+      get: () => Effect.die("disabled provider secret read"),
+    });
+    const layer = ServerSettingsModule.layer.pipe(
+      Layer.provide(ManagedPolicy.layerTest()),
+      Layer.provide(store),
+      Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
+      Layer.provideMerge(
+        Layer.fresh(
+          ServerConfig.layerTest(process.cwd(), {
+            prefix: "t3code-server-settings-idle-test-",
+          }),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(
+        config.settingsPath,
+        JSON.stringify({
+          providerInstances: {
+            idle: {
+              driver: "opencode",
+              enabled: false,
+              config: { serverPassword: SECRET_REDACTED },
+              environment: [{ name: "TOKEN", sensitive: true, valueRedacted: true, value: "" }],
+            },
+          },
+        }),
+      );
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const instance = (yield* service.getSettings).providerInstances[
+        ProviderInstanceId.make("idle")
+      ];
+      assert.equal(instance?.enabled, false);
+      assert.equal(instance?.environment?.[0]?.valueRedacted, true);
+      assert.propertyVal(instance?.config, "serverPassword", SECRET_REDACTED);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("keeps the retired keys for another load when a token cannot be copied", () => {
     const cause = new ServerSecretStore.SecretStoreReadError({
       resource: "bitbucket-access-token",
@@ -2842,6 +2916,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           instanceId,
           instance: {
             driver: ProviderDriverKind.make("antigravity"),
+            enabled: true,
             environment: [{ name: "OPENROUTER_API_KEY", value: "sk-kept", sensitive: true }],
             config: { apiKey: "config-kept" },
           },
@@ -2855,6 +2930,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             instanceId,
             instance: {
               driver: ProviderDriverKind.make("antigravity"),
+              enabled: true,
               environment: [{ name: "OPENROUTER_API_KEY", value: "sk-new", sensitive: true }],
               config: { apiKey: "config-new" },
             },
@@ -2970,6 +3046,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           providerInstances: {
             [instanceId]: {
               driver: ProviderDriverKind.make("antigravity"),
+              enabled: true,
               environment: [{ name: "OPENROUTER_API_KEY", value: "sk-kept", sensitive: true }],
               config: { apiKey: "config-kept" },
             },
@@ -2982,6 +3059,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             providerInstances: {
               [instanceId]: {
                 driver: ProviderDriverKind.make("antigravity"),
+                enabled: true,
                 environment: [{ name: "OPENROUTER_API_KEY", value: "sk-new", sensitive: true }],
                 config: { apiKey: "config-new" },
               },

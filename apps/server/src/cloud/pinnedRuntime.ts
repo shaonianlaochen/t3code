@@ -1,3 +1,4 @@
+import { trustedUpdates } from "@t3tools/shared/distribution";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -371,6 +372,10 @@ export const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInst
 const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(function* (
   input: PinnedRuntimeInstallInput,
 ) {
+  if (!trustedUpdates)
+    return yield* new PinnedRuntimeInstallError({
+      step: "verifying the distribution (runtime installation disabled)",
+    });
   const { fs } = input;
   const paths = pinnedRuntimePaths(input.path, input.baseDir, input.version, input.platform);
   const [versionDirExists, entryExists, sentinel] = yield* Effect.all([

@@ -1,3 +1,5 @@
+import { runtime } from "@t3tools/shared/distribution";
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
@@ -55,7 +57,7 @@ import {
   SshReadinessError,
 } from "./errors.ts";
 
-const DEFAULT_REMOTE_PORT = 3773;
+const DEFAULT_REMOTE_PORT = runtime.port;
 const REMOTE_PORT_SCAN_WINDOW = 200;
 const SSH_READY_TIMEOUT_MS = 20_000;
 const SSH_READY_PROBE_TIMEOUT_MS = 1_000;
@@ -113,6 +115,7 @@ export interface RemoteT3RunnerOptions {
   readonly nodeScriptPath?: string | null;
   readonly nodeEngineRange?: string | null;
   readonly archiveVersion?: string | null;
+  readonly executableSha256?: string | undefined;
   readonly releaseBaseUrl?: string | null;
 }
 
@@ -498,13 +501,13 @@ fi
 # Self-contained release archive: no Node, npm, or compiler on the remote.
 # Unpacked into the pinned-runtime layout so \`t3 service install\` reuses it.
 T3_RELEASE_BASE_URL=@@T3_RELEASE_BASE_URL@@
-T3_RUNTIME_DIR="$HOME/.t3/runtime/versions/$T3_ARCHIVE_VERSION"
+T3_RUNTIME_DIR="$HOME/.slwb/runtime/versions/$T3_ARCHIVE_VERSION"
 t3_runtime_ready() {
   [ -x "$T3_RUNTIME_DIR/t3" ] && [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ]
 }
 if ! t3_runtime_ready; then
-  mkdir -p "$HOME/.t3/runtime/versions"
-  T3_LOCK="$HOME/.t3/runtime/versions/.$T3_ARCHIVE_VERSION.install.lock"
+  mkdir -p "$HOME/.slwb/runtime/versions"
+  T3_LOCK="$HOME/.slwb/runtime/versions/.$T3_ARCHIVE_VERSION.install.lock"
   # uutils mkdir can report success on EEXIST, so use shell noclobber.
   # An empty lock gets a short grace period for its owner to publish a PID.
   T3_LOCK_WAITED=0
@@ -546,7 +549,7 @@ if ! t3_runtime_ready; then
     printf 'Remote host needs tar to unpack %s. Install tar on it and try again.\\n' "$T3_ARCHIVE" >&2
     exit 1
   fi
-  T3_STAGING="$(mktemp -d "$HOME/.t3/runtime/versions/.staging-XXXXXX")"
+  T3_STAGING="$(mktemp -d "$HOME/.slwb/runtime/versions/.staging-XXXXXX")"
   trap 'rm -rf "$T3_STAGING" "$T3_LOCK"' EXIT
   t3_fetch() {
     if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time "$3" "$1" -o "$2"
@@ -608,16 +611,16 @@ const REMOTE_MANAGED_SERVER_RUNNING_SCRIPT = `managed_server_running() {
 
 // NFS-shared homes can link ~/.t3 to a directory that does not exist yet, and
 // mkdir -p fails with EEXIST on a dangling symlink, so create its target first.
-const REMOTE_ENSURE_T3_HOME_SCRIPT = `if [ -L "$HOME/.t3" ] && [ ! -e "$HOME/.t3" ]; then
-  (cd "$HOME" && mkdir -p "$(readlink .t3)")
+const REMOTE_ENSURE_T3_HOME_SCRIPT = `if [ -L "$HOME/.slwb" ] && [ ! -e "$HOME/.slwb" ]; then
+  (cd "$HOME" && mkdir -p "$(readlink .slwb)")
 fi`;
 
 const REMOTE_LAUNCH_SCRIPT = `set -eu
 @@T3_NODE_ENV_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
-STATE_DIR="$HOME/.t3/ssh-launch/$STATE_KEY"
-DEFAULT_SERVER_HOME="$HOME/.t3"
+STATE_DIR="$HOME/.slwb/ssh-launch/$STATE_KEY"
+DEFAULT_SERVER_HOME="$HOME/.slwb"
 DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/userdata/server-runtime.json"
 PORT_FILE="$STATE_DIR/port"
 PID_FILE="$STATE_DIR/pid"
@@ -1081,8 +1084,8 @@ printf '{"remotePort":%s,"serverKind":"%s"}\\n' "$REMOTE_PORT" "\${REMOTE_MANAGE
 `;
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
-STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
-DEFAULT_SERVER_HOME="$HOME/.t3"
+STATE_DIR="$HOME/.slwb/ssh-launch/@@T3_STATE_KEY@@"
+DEFAULT_SERVER_HOME="$HOME/.slwb"
 RUNNER_FILE="$STATE_DIR/run-t3.sh"
 @@T3_ENSURE_T3_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
@@ -1095,7 +1098,7 @@ PAIRING_BASE_DIR="$DEFAULT_SERVER_HOME"
 `;
 
 const REMOTE_STOP_SCRIPT = `set -eu
-STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
+STATE_DIR="$HOME/.slwb/ssh-launch/@@T3_STATE_KEY@@"
 PID_FILE="$STATE_DIR/pid"
 PORT_FILE="$STATE_DIR/port"
 MANAGED_FILE="$STATE_DIR/managed"
@@ -1126,7 +1129,7 @@ printf '{"stopped":true}\\n'
 `;
 
 const REMOTE_LOG_TAIL_SCRIPT = `set -eu
-STATE_DIR="$HOME/.t3/ssh-launch/@@T3_STATE_KEY@@"
+STATE_DIR="$HOME/.slwb/ssh-launch/@@T3_STATE_KEY@@"
 LOG_FILE="$STATE_DIR/server.log"
 if [ -f "$LOG_FILE" ]; then
   tail -n 80 "$LOG_FILE" 2>/dev/null || true
@@ -1159,6 +1162,31 @@ export class SshMissingRunnerError extends Schema.TaggedError<SshMissingRunnerEr
 
 export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string {
   const nodeScriptPath = input?.nodeScriptPath?.trim() || "";
+  if (!T3_CONNECT_INCLUDED && !nodeScriptPath) {
+    const digest = input?.executableSha256?.trim().toLowerCase();
+    if (!digest || !/^[a-f0-9]{64}$/u.test(digest)) {
+      return `#!/bin/sh
+echo 'SSH requires a verified remote executable. Configure SLWB_SSH_EXECUTABLE_SHA256 for ~/.local/bin/slwb or pair the running server directly.' >&2
+exit 1`;
+    }
+    return `#!/bin/sh
+set -eu
+exe="$HOME/.local/bin/slwb"
+if [ ! -x "$exe" ] || [ -L "$exe" ] || [ "$(head -c 2 "$exe")" = '#!' ]; then
+  echo 'A standalone remote binary is required. Launcher scripts are not supported.' >&2
+  exit 1
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+  hash=$(sha256sum < "$exe")
+else
+  hash=$(shasum -a 256 < "$exe")
+fi
+if [ "\${hash%% *}" != "${digest}" ]; then
+  echo 'Remote executable checksum mismatch.' >&2
+  exit 1
+fi
+exec "$exe" "$@"`;
+  }
   const archiveVersion = input?.archiveVersion?.trim() || "";
   if (nodeScriptPath === "" && archiveVersion === "") {
     throw new SshMissingRunnerError();
@@ -1193,6 +1221,21 @@ export function buildRemoteNodeEnvScript(input?: RemoteT3RunnerOptions): string 
 }
 
 export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
+  if (!T3_CONNECT_INCLUDED && !isNodeScriptRunner(input) && !input?.executableSha256) {
+    // Reattach an already paired session without running or replacing any remote t3 binary.
+    return String.raw`set -eu
+record=$(cat "$HOME/.slwb/userdata/server-runtime.json" 2>/dev/null || cat "$HOME/.t3/userdata/server-runtime.json")
+pid=$(printf '%s' "$record" | sed -nE 's/.*"pid":([1-9][0-9]*),.*/\1/p')
+port=$(printf '%s' "$record" | sed -nE 's/.*"port":([1-9][0-9]{0,4}),.*/\1/p')
+case "$pid:$port" in :*|*:|*[!0-9:]*) exit 1 ;; esac
+[ "$port" -le 65535 ] || exit 1
+case "$record" in
+  *'"origin":"http://127.0.0.1:'"$port"'"'*|*'"origin":"http://localhost:'"$port"'"'*) ;;
+  *) exit 1 ;;
+esac
+kill -0 "$pid"
+printf '{"remotePort":%s,"serverKind":"external"}\n' "$port"`;
+  }
   return applyScriptPlaceholders(REMOTE_LAUNCH_SCRIPT, {
     T3_UPDATE_MARKER_FILE: DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
     T3_UPDATE_TTL_MS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS),
@@ -1217,6 +1260,9 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
 }
 
 function buildRemotePairingScript(stateKey: string, input?: RemoteT3RunnerOptions): string {
+  if (!T3_CONNECT_INCLUDED && !isNodeScriptRunner(input))
+    return `set -- auth pairing create --base-dir "$HOME/.slwb" --json
+${buildRemoteT3RunnerScript(input)}`;
   return applyScriptPlaceholders(REMOTE_PAIRING_SCRIPT, {
     T3_STATE_KEY: stateKey,
     T3_ENSURE_T3_HOME_SCRIPT: REMOTE_ENSURE_T3_HOME_SCRIPT,
@@ -2092,7 +2138,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             forceKillAfter: TUNNEL_SHUTDOWN_TIMEOUT_MS,
           })
           .pipe(Effect.ignore);
-        if (!stopRemote) {
+        if (!stopRemote || (!T3_CONNECT_INCLUDED && tunnelEntry.remoteServerKind !== "managed")) {
           return;
         }
         yield* Effect.logDebug("ssh.environment.tunnel.finalizer.start", {
@@ -2344,6 +2390,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             yield* closeTunnelEntry(entry);
           }).pipe(Effect.uninterruptible);
         }
+        if (!T3_CONNECT_INCLUDED && entry?.remoteServerKind !== "managed") return;
         const launcherId = yield* resolveLauncherId;
         yield* runWithSshAuth({
           key,
