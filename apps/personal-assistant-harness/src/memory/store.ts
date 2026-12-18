@@ -140,6 +140,9 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     yield* sql`INSERT OR IGNORE INTO evidence(scope,claim,conversation,request,quote,quote_start,basis,basis_start,act,observed)
    VALUES(${scope},${id},${source?.conversation_id ?? null},${source?.request_id ?? uuid()},${quote},${offset},${x.basis ?? null},${basisOffset},${!source ? (prior ? "correct" : "manual") : reflective ? "feedback" : x.denial ? "deny" : x.review ? "review" : x.replaces ? "replace" : "assert"},COALESCE(${source?.created_at ?? null},CURRENT_TIMESTAMP))`;
     if (reflective && source) {
+      yield* sql`UPDATE evidence SET ref_tags=(SELECT coalesce(group_concat(tag),'') FROM turn_links
+        WHERE seq=${source.seq} AND tag!=${tag} AND tag!=${sharedContext} AND tag NOT LIKE 'pending:%')
+        WHERE claim=${id} AND conversation=${source.conversation_id} AND request=${source.request_id}`;
       yield* sql`INSERT OR IGNORE INTO memory_dependencies SELECT ${scope},${id},tag FROM turn_links
         WHERE seq=${source.seq} AND tag!=${tag} AND tag!=${sharedContext} AND tag NOT LIKE 'pending:%'`;
       const proposed =

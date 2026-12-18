@@ -13,6 +13,7 @@ import { identity, lineage, spellings, type Aliases } from "./identity.ts";
 const encodeTerms = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 interface Entry {
   related?: string[];
+  partial?: string[];
   scope: string;
   tag: string;
   previous?: string;
@@ -36,7 +37,14 @@ interface Snapshot {
   watermark: number;
   claims: Claim[];
   dependencies?: Dependency[];
-  evidence: { claim: string; conversation: string | null; quote: string; basis?: string | null }[];
+  evidence: {
+    claim: string;
+    request: string;
+    ref_tags?: string | null;
+    conversation: string | null;
+    quote: string;
+    basis?: string | null;
+  }[];
   revisions: { claim: string }[];
 }
 const invalid = () => new Failure({ status: 409, detail: "invalid_backup_or_ledger" });
@@ -196,9 +204,77 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     }
     return expand(scope, rows, seeds, deps);
   };
+  type Citation = Snapshot["evidence"][number];
+  const fingerprint = (scope: string, e: Citation) =>
+    tag(scope, "source:" + e.claim + ":" + e.conversation + ":" + e.request);
+  const feedback = (
+    scope: string,
+  ) => sql<Citation>`SELECT e.* FROM evidence e JOIN claims c ON e.claim=c.id
+     WHERE e.scope=${scope} AND c.origin='feedback'`;
+  const evidenceLoss = Effect.fn("Memory.evidenceLoss")(function* (
+    scope: string,
+    rows: readonly Claim[],
+    direct: Set<string>,
+  ) {
+    const deps = yield* dependencies(scope);
+    const linked = expand(scope, rows, direct, deps);
+    const tags = new Set([...linked].map((key) => tag(scope, key)));
+    const terms = rows
+      .filter((c) => direct.has(c.slot))
+      .flatMap((c) => [...spellings(c.slot, c.value, aliases)]);
+    const mentions = (s: string) => terms.some((term) => s.includes(term));
+    const groups = Map.groupBy(yield* feedback(scope), (e) => e.claim);
+    const partial: string[] = [];
+    const lost = new Set(direct);
+    for (const c of rows) {
+      if (c.origin !== "feedback" || direct.has(c.slot)) continue;
+      const sources = groups.get(c.id) ?? [];
+      const unsafe = sources.filter(
+        (e) =>
+          mentions(e.quote) ||
+          mentions(e.basis ?? "") ||
+          (e.ref_tags == null
+            ? linked.has(c.slot)
+            : e.ref_tags.split(",").some((t) => tags.has(t))),
+      );
+      if (mentions(c.value) || unsafe.length === sources.length) lost.add(c.slot);
+      else for (const e of unsafe) partial.push(fingerprint(scope, e));
+    }
+    return { keys: expand(scope, rows, lost, []), partial };
+  });
+  // A proposal needs two independent observations. Removing a supporting
+  // observation also withdraws approval, even when another source survives.
+  const prune = Effect.fn("Memory.prune")(function* (scope: string, sources: Set<string>) {
+    if (!sources.size) return;
+    const touched = new Set<string>();
+    for (const e of yield* feedback(scope)) {
+      if (!sources.has(fingerprint(scope, e))) continue;
+      touched.add(e.claim);
+      yield* sql`DELETE FROM evidence WHERE claim=${e.claim} AND conversation=${e.conversation} AND request=${e.request}`;
+    }
+    for (const id of touched) {
+      const [claim] = yield* sql<Claim>`SELECT * FROM claims WHERE id=${id} AND scope=${scope}`;
+      if (!claim) continue;
+      yield* sql`DELETE FROM revisions WHERE claim=${id}`;
+      yield* sql`DELETE FROM memory_dependencies WHERE claim=${id}`;
+      const remaining = yield* sql<Citation>`SELECT * FROM evidence WHERE claim=${id}`;
+      if (!remaining.length) yield* sql`DELETE FROM claims WHERE id=${id}`;
+      else {
+        yield* sql`UPDATE claims SET state='observed',prior=NULL WHERE id=${id} AND state IN ('approved','proposed')`;
+        for (const e of remaining)
+          for (const t of e.ref_tags?.split(",") ?? [])
+            if (t)
+              yield* sql`INSERT OR IGNORE INTO memory_dependencies VALUES(${scope},${id},${t})`;
+      }
+      yield* sql`UPDATE claims SET prior=NULL WHERE prior=${id} AND scope=${scope}`;
+      yield* sql`UPDATE turns SET assistant_text=NULL,error='forgotten' WHERE state='completed'
+        AND seq IN(SELECT seq FROM turn_links WHERE tag=${tag(scope, claim.slot)})`;
+    }
+  });
   const apply = Effect.fn("Memory.apply")(function* (entry: Entry, index: number) {
     const scope = entry.scope;
     if (entry.action === "forget") {
+      yield* prune(scope, new Set(entry.partial));
       const removed = new Set(hashes(entry));
       const rows = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope}`;
       const slots = affected(scope, rows, removed, yield* dependencies(scope));
@@ -277,17 +353,17 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
       action === "invalidate" && !slot.includes("·") && !additional.length
         ? []
         : yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope}`;
-    const keys = expand(
-      scope,
-      rows,
-      [slot, ...additional],
-      action === "forget" ? yield* dependencies(scope) : [],
-    );
+    const direct = expand(scope, rows, [slot, ...additional], []);
+    const { keys, partial } =
+      action === "forget"
+        ? yield* evidenceLoss(scope, rows, direct)
+        : { keys: direct, partial: [] };
     const related = new Set([...keys].map((key) => tag(scope, key)));
     const entry = {
       scope,
       tag: tag(scope, slot),
       related: [...related],
+      ...(partial.length ? { partial } : {}),
       action,
       ...(source === undefined ? {} : { source }),
       previous: vault.head(),
@@ -335,7 +411,15 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     if (existing.length)
       return yield* new Failure({ status: 409, detail: "restore_requires_empty_memory" });
     const stale = new Set([...blocked, ...ledger.entries.slice(data.watermark).flatMap(hashes)]);
-    const deps = data.dependencies ?? [];
+    const partial = new Set(
+      ledger.entries.filter((e) => e.scope === scope).flatMap((e) => e.partial ?? []),
+    );
+    const touched = new Set(
+      data.evidence.filter((e) => partial.has(fingerprint(scope, e))).map((e) => e.claim),
+    );
+    const deps = (data.dependencies ?? []).filter(
+      (d) => !touched.has(d.claim) || !blocked.has(d.tag),
+    );
     for (const slot of affected(scope, data.claims, stale, deps)) stale.add(tag(scope, slot));
     const legacyErasure =
       data.version === 2 && ledger.entries.some((e) => e.scope === scope && e.action === "forget");
@@ -373,6 +457,10 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
         (key) => !blocked.has(tag(scope, key)),
       );
       if (missing.length) yield* record(scope, missing[0]!, "forget", missing.slice(1));
+    }
+    if (touched.size) {
+      yield* prune(scope, partial);
+      return yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope}`;
     }
     return claims;
   });

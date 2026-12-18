@@ -104,6 +104,7 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
       if (version.user_version < 5) {
         yield* sql`ALTER TABLE evidence ADD COLUMN quote_start INTEGER`;
         yield* sql`ALTER TABLE evidence ADD COLUMN basis_start INTEGER`;
+        yield* sql`ALTER TABLE evidence ADD COLUMN ref_tags TEXT`;
         // A legacy whole-turn quote cannot prove which portion survived an earlier erase.
         yield* sql`UPDATE evidence SET quote='',basis=NULL WHERE conversation IS NOT NULL AND EXISTS
           (SELECT 1 FROM turns t WHERE t.conversation_id=evidence.conversation AND t.request_id=evidence.request AND t.error='forgotten')`;

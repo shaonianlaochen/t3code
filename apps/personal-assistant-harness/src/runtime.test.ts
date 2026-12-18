@@ -1717,6 +1717,7 @@ effectIt.layer(NodeServices.layer)("M2 upgrade", (it) => {
         try {
           db.exec(`ALTER TABLE evidence DROP COLUMN quote_start;
     ALTER TABLE evidence DROP COLUMN basis_start;
+    ALTER TABLE evidence DROP COLUMN ref_tags;
     UPDATE evidence SET quote='我住在桂林，明年我计划进修。',conversation='legacy';
     PRAGMA user_version=4;`);
         } finally {
@@ -1809,6 +1810,53 @@ effectIt.layer(NodeServices.layer)("M2 invalidation", (it) => {
         expect((yield* after.call(memories)).data).toMatchObject([
           { value: "椰汁", state: "disputed" },
         ]);
+      }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 feedback provenance", (it) => {
+  it.effect(
+    "withdraws approval but preserves independent feedback when one supporting source is erased",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture,
+          dest = yield* fixture,
+          fs = yield* FileSystem.FileSystem;
+        const c = yield* start(dir, { config: mock });
+        const u = yield* c.create();
+        yield* c.send(u, "我住在芜湖");
+        yield* c.call(base + "dream", {});
+        yield* c.send(u, "我喜欢你用短句回答");
+        yield* c.send(yield* c.create(), "请继续用短句回答");
+        yield* c.call(base + "dream", {});
+        const [rev] = (yield* c.call(base + "revisions")).data as Item[];
+        expect((yield* c.call(base + "revisions/" + rev!.id + "/approve", {})).status).toBe(200);
+        const [city, style] = (yield* c.call(memories)).data as Item[];
+        const snap = (yield* c.call(base + "backups", {})).data as Item;
+        const { head } = (yield* c.call(
+          memories + "/" + city!.id,
+          undefined,
+          {},
+          undefined,
+          "DELETE",
+        )).data as { head: string };
+        const verify = Effect.fn(function* (client: typeof c) {
+          expect((yield* client.call(memories)).data).toMatchObject([
+            { value: "短句", state: "observed" },
+          ]);
+          expect((yield* client.call(base + "revisions")).data).toEqual([]);
+          expect((yield* client.call(memories + "/" + style!.id + "/sources")).data).toMatchObject([
+            { quote: "请继续用短句回答" },
+          ]);
+        });
+        yield* verify(c);
+        yield* c.close;
+        yield* fs.copy(dir + "/memory-vault", dest + "/memory-vault");
+        const after = yield* start(dest, { config: mock });
+        expect(
+          (yield* after.call(base + "restores", { id: snap.id, head, confirm: true })).status,
+        ).toBe(200);
+        yield* verify(after);
       }),
   );
 });
