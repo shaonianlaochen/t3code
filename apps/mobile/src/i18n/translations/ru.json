@@ -5931,5 +5931,21 @@
   "79a6ec3b2af29afc": "Logical size {logical} · On disk {allocated}",
   "2056edca87f0c781": "Shared {shared} · Est. reclaimable {cache}",
   "42df5b4dc433c0c6": "Counted once for the repository.",
-  "5cd1348eebd9a7db": "Known external hard links are included in disk usage. Only ignored Vite cache files count toward the estimate."
+  "5cd1348eebd9a7db": "Known external hard links are included in disk usage. Only ignored Vite cache files count toward the estimate.",
+  "02a1077beb61d3d5": "History changed, unavailable or too large. Refresh the graph.",
+  "b20a28bfb3b6721d": "Commit history",
+  "768a887e48657248": "Shallow history. Earlier parents and merge status may be unknown.",
+  "f1b79ec7eaf325fc": "HEAD",
+  "739e53cc339ac41c": "Merge",
+  "60cc5798c327c163": "No commits yet.",
+  "9146c970cb8fd25a": "Parent · {hash}",
+  "7702e705188277c8": "{ahead} ahead · {behind} behind",
+  "af2a9bc5ef67207b": "No confirmed common ancestor. Merge status unknown.",
+  "709b12fad29d3c29": "Diff unavailable.",
+  "17782cabf823489b": "No changes.",
+  "95ea54bb21d113d8": "Only part of this diff is shown.",
+  "3cced2c2211ff3d7": "Newer commits",
+  "ac06450e2374d5b2": "Load older commits",
+  "02915cc8c78f40c5": "Show in graph",
+  "016750bdd5076287": "Git graph"
 }

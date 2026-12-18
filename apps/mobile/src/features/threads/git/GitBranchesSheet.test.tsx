@@ -57,13 +57,14 @@ vi.mock("../../../components/ui/AppText", () => ({
 }));
 vi.mock("../../../state/entities", () => ({
   useEnvironmentServerConfig: () => ({
-    environment: { capabilities: { worktreeInventory: true } },
+    environment: { capabilities: { worktreeInventory: true, gitGraph: true } },
   }),
 }));
 vi.mock("../../../state/session", () => ({ useEnvironmentScope: () => true }));
 vi.mock("../thread-inspector-navigation", () => ({ useReturnToThread: () => state.opened }));
 vi.mock("../../../state/review", () => ({
   reviewEnvironment: {
+    graph: ({ input }: { input: { detail?: unknown } }) => (input.detail ? "detail" : "graph"),
     worktrees: ({ input }: { input: { measure?: unknown; repository?: string } }) => {
       state.repository = input.repository;
       if (input.measure) {
@@ -78,26 +79,37 @@ vi.mock("../../../state/query", () => ({
   useEnvironmentQuery: (atom: unknown) =>
     atom === null
       ? { data: null }
-      : atom === "status"
-        ? { data: { isRepo: false } }
-        : atom === "inventory" || atom === "measured"
-          ? {
-              refresh: state.refresh,
-              data: {
-                trees: [
-                  {
-                    branch: "feature/usage",
-                    head: "head",
-                    path: "/other",
-                    accessible: true,
-                    threads: [{ title: atom === "measured" ? "Task B" : "Task A", id: "task" }],
-                  },
-                ],
-              },
-            }
-          : {
-              data: state.refName === null ? undefined : { refName: state.refName },
+      : atom === "graph"
+        ? {
+            data: {
+              snapshot: "sample",
+              commits: [{ hash: "head", subject: "Latest change", parents: ["base"] }],
+              refs: [],
+              next: null,
             },
+          }
+        : atom === "detail"
+          ? { data: { detail: { patch: "+line" } } }
+          : atom === "status"
+            ? { data: { isRepo: false } }
+            : atom === "inventory" || atom === "measured"
+              ? {
+                  refresh: state.refresh,
+                  data: {
+                    trees: [
+                      {
+                        branch: "feature/usage",
+                        head: "head",
+                        path: "/other",
+                        accessible: true,
+                        threads: [{ title: atom === "measured" ? "Task B" : "Task A", id: "task" }],
+                      },
+                    ],
+                  },
+                }
+              : {
+                  data: state.refName === null ? undefined : { refName: state.refName },
+                },
 }));
 vi.mock("../../../state/use-thread-selection", () => ({
   useThreadSelection: () => ({
@@ -292,4 +304,18 @@ it("opens the inspector from a plain project without enabling branch writes", ()
   screen.press("Measure files");
   expect(state.actions.has("Task B")).toBe(true);
   expect(state.worktrees).toEqual([]);
+});
+
+it("returns from commit history to the worktree and its linked thread", () => {
+  using screen = setup();
+  screen.press("Inspect worktrees");
+  screen.press("/repo");
+  screen.press("feature/usage");
+  screen.press("Show in graph");
+  screen.press("Latest change");
+  screen.press("/other");
+  expect(state.refresh).toHaveBeenCalledOnce();
+  screen.press("Task A");
+  expect(state.opened).toHaveBeenCalledWith({ environmentId: "environment", threadId: "task" });
+  expect(state.worktrees).toHaveLength(0);
 });

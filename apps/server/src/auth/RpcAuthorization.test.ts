@@ -1032,23 +1032,28 @@ it.effect("requires provider management to send /logout through chat", () =>
 
 it.effect("requires both file and thread access before inspecting worktrees", () =>
   Effect.gen(function* () {
-    const method = WS_METHODS.worktreeInventory;
-    const group = WsRpcGroup.omit(
-      ...[...WsRpcGroup.requests.keys()].filter(
-        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
-      ),
-    );
-    const handler = group.toLayerHandler(method, () => Effect.die("must not call inspector"));
-    for (const scope of [AuthFilesystemReadScope, AuthOrchestrationReadScope]) {
-      const client = yield* RpcTest.makeClient(group).pipe(
-        Effect.provide(Layer.merge(handler, RpcAuthorization.layer([scope]))),
+    for (const method of [WS_METHODS.worktreeInventory, WS_METHODS.gitGraph] as const) {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
       );
-      expect(
-        yield* client[method]({ projectId: ProjectId.make("project") }).pipe(Effect.flip),
-      ).toMatchObject({
-        requiredPermission:
-          scope === AuthFilesystemReadScope ? AuthOrchestrationReadScope : AuthFilesystemReadScope,
-      });
+      const handler = group.toLayerHandler(method, () => Effect.die("must not call inspector"));
+      for (const scope of [AuthFilesystemReadScope, AuthOrchestrationReadScope]) {
+        const client = yield* RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handler, RpcAuthorization.layer([scope]))),
+        );
+        expect(
+          method === WS_METHODS.gitGraph
+            ? yield* client[method]({ projectId: ProjectId.make("project") }).pipe(Effect.flip)
+            : yield* client[method]({ projectId: ProjectId.make("project") }).pipe(Effect.flip),
+        ).toMatchObject({
+          requiredPermission:
+            scope === AuthFilesystemReadScope
+              ? AuthOrchestrationReadScope
+              : AuthFilesystemReadScope,
+        });
+      }
     }
   }).pipe(Effect.scoped),
 );

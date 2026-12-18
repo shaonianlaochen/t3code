@@ -3,6 +3,8 @@ import {
   EnvironmentId,
   ProjectId,
   ThreadId,
+  type GitGraphInput,
+  type GitGraphPage,
   type WorktreeInventoryInput,
   type WorktreeInventory,
 } from "@t3tools/contracts";
@@ -10,11 +12,17 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../test/render";
 import "../index.css";
 
-const state = vi.hoisted(() => ({ requests: [] as WorktreeInventoryInput[], allowed: true }));
+const state = vi.hoisted(() => ({
+  graph: [] as GitGraphInput[],
+  requests: [] as WorktreeInventoryInput[],
+  allowed: true,
+}));
 vi.mock("../state/session", () => ({ useEnvironmentScope: () => state.allowed }));
 vi.mock("../state/entities", () => ({
   useServerConfigs: () =>
-    new Map([["local", { environment: { capabilities: { worktreeInventory: true } } }]]),
+    new Map([
+      ["local", { environment: { capabilities: { worktreeInventory: true, gitGraph: true } } }],
+    ]),
 }));
 vi.mock("../state/review", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
@@ -72,8 +80,44 @@ vi.mock("../state/review", async () => {
       space: { logical: 10240, allocated: 8192, shared: 4096, cache: null, incomplete: null },
     }),
   );
+  const graph: GitGraphPage = {
+    snapshot: "test",
+    measuredAt: inventory.measuredAt,
+    head: "a".repeat(40),
+    branch: "refs/heads/main",
+    remoteMain: null,
+    shallow: false,
+    refs: [{ name: "refs/heads/main", hash: "a".repeat(40) }],
+    commits: Array.from({ length: 100 }, (_, i) => ({
+      hash: i === 0 ? "a".repeat(40) : String(i).padStart(40, "0"),
+      time: 1700000000,
+      subject: "Change " + i,
+      parents: [String(i + 1).padStart(40, "0")],
+      shortened: false,
+    })),
+    next: 100,
+    detail: null,
+  };
+  const history = Atom.make(AsyncResult.success(graph));
+  const older = Atom.make(
+    AsyncResult.success({
+      ...graph,
+      commits: [{ ...graph.commits[0]!, hash: String(100).padStart(40, "0"), parents: [] }],
+      next: null,
+    }),
+  );
+  const patch = Atom.make(
+    AsyncResult.success({
+      ...graph,
+      detail: { ahead: null, behind: null, base: null, patch: "+added", truncated: false },
+    }),
+  );
   return {
     reviewEnvironment: {
+      graph: ({ input }: { input: GitGraphInput }) => {
+        state.graph.push(input);
+        return input.detail ? patch : input.offset ? older : history;
+      },
       worktrees: ({ input }: { input: WorktreeInventoryInput }) => {
         state.requests.push(input);
         return input.measure ? measured : listed;
@@ -131,4 +175,25 @@ it("does not start a query without read permissions", async () => {
   await using screen = await render(<WorktreeInventoryButton project={project} />);
   expect(screen.container.querySelector("button")).toBeNull();
   expect(state.requests).toEqual([]);
+});
+
+it("links the graph to the checkout and task while paging only visible history", async () => {
+  state.allowed = true;
+  state.graph = [];
+  await using screen = await render(<WorktreeInventoryButton project={project} />);
+  await screen.getByRole("button", { name: "Inspect worktrees" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Git graph" }).click();
+  await expect.element(dialog.getByText("+added")).toBeVisible();
+  await expect
+    .element(dialog.getByRole("link", { name: "Review storage" }))
+    .toHaveAttribute("href", "/local/task");
+  await expect.element(dialog.getByRole("option", { name: /Change 0/ })).toBeVisible();
+  expect(dialog.getByRole("option").all().length).toBeLessThan(100);
+  await dialog.getByRole("button", { name: "Load older commits" }).click();
+  expect(state.graph.some((r) => r.snapshot === "test" && r.offset === 100)).toBe(true);
+  await dialog.getByRole("button", { name: "main", exact: true }).click();
+  await dialog.getByRole("button", { name: "Show in graph" }).click();
+  await expect.element(dialog.getByText("+added")).toBeVisible();
+  expect(state.graph.some((r) => r.checkout === "/repo" && r.focus === "a".repeat(40))).toBe(true);
 });

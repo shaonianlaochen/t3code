@@ -156,28 +156,7 @@ it.live(
         projectIsWorktree: false,
         repositories: [{ repositoryPath: root, worktreePath: other, name: "repo" }],
       });
-      const layer = Inspector.layer.pipe(
-        Layer.provide(TaskFolderStore.layer),
-        Layer.provide(
-          Layer.mock(TerminalManager.TerminalManager)({ listMetadata: Effect.succeed([]) }),
-        ),
-        Layer.provide(
-          Layer.mock(ProjectStore.ProjectStoreV2)({
-            getShell: () =>
-              Effect.succeedSome({
-                id: projectId,
-                title: "Project",
-                workspaceRoot: dir,
-                trackedFolders: [{ path: root, name: "repo" }],
-                defaultModelSelection: null,
-                scripts: [],
-                createdAt: "2026-01-01T00:00:00.000Z",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              }),
-          }),
-        ),
-      );
-      const service = yield* Inspector.WorktreeInspector.pipe(Effect.provide(layer));
+      const service = yield* inspector(dir, root, projectId);
       const list = yield* service.inspect({ repository: root, projectId }, false);
       expect(list.space).toBeNull();
       expect(list.trees).toMatchObject([
@@ -217,4 +196,206 @@ it.live(
       expect((yield* run(["show-ref"])).stdout).toEqual(before);
       expect(yield* fs.readFileString(root + "/node_modules/.vite/deps/test.js")).toBe("hello");
     }).pipe(Effect.provide(fixture)),
+);
+
+const inspector = Effect.fnUntraced(function* (dir: string, root: string, projectId: ProjectId) {
+  const layer = Inspector.layer.pipe(
+    Layer.provide(TaskFolderStore.layer),
+    Layer.provide(
+      Layer.mock(TerminalManager.TerminalManager)({ listMetadata: Effect.succeed([]) }),
+    ),
+    Layer.provide(
+      Layer.mock(ProjectStore.ProjectStoreV2)({
+        getShell: () =>
+          Effect.succeedSome({
+            id: projectId,
+            title: "Project",
+            workspaceRoot: dir,
+            trackedFolders: [{ path: root, name: "repo" }],
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          }),
+      }),
+    ),
+  );
+  const service = yield* Inspector.WorktreeInspector.pipe(Effect.provide(layer));
+  return service;
+});
+
+it.live("pages an immutable Git DAG, resolves multiple parents and separates checkout edits", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const root = dir + "/project";
+    yield* fs.makeDirectory(root);
+    const run = (args: string[], stdin?: string) =>
+      git
+        .execute({
+          cwd: root,
+          operation: "graph.fixture",
+          args: ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args],
+          ...(stdin ? { stdin } : {}),
+        })
+        .pipe(Effect.map((r) => r.stdout.trim()));
+    const projectId = ProjectId.make("project");
+    const service = yield* inspector(dir, root, projectId);
+    const input = { projectId, repository: root };
+    yield* run(["init", "-b", "main"]);
+    expect((yield* service.graph(input)).commits).toEqual([]);
+    const history = Array.from(
+      { length: 105 },
+      (_, i) => `commit refs/heads/main
+committer Fixture <fixture@example.invalid> ${1700000000 + i} +0000
+data 4
+base
+
+`,
+    ).join("");
+    yield* run(["fast-import", "--quiet"], history);
+    const base = yield* run(["rev-parse", "HEAD"]);
+    yield* run(["update-ref", "refs/remotes/origin/main", base]);
+    yield* run(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+    for (const name of ["left", "right"]) {
+      yield* run(["switch", "-c", name, "main"]);
+      yield* fs.writeFileString(root + "/" + name, name);
+      yield* run(["add", name]);
+      yield* run(["commit", "-m", name]);
+    }
+    yield* run(["switch", "main"]);
+    yield* run(["commit", "--allow-empty", "-m", "main edit"]);
+    yield* run(["merge", "--no-ff", "left", "right", "-m", "join"]);
+    yield* run(["tag", "v1"]);
+    const before = yield* run(["show-ref"]);
+    const first = yield* service.graph(input);
+    expect(first.remoteMain).toBe("refs/remotes/origin/main");
+    expect(first.refs.filter((ref) => ref.hash === first.head)).toHaveLength(2);
+    const head = first.commits[0]!;
+    expect(head.parents).toEqual((yield* run(["show", "-s", "--format=%P", "HEAD"])).split(" "));
+    expect(head.parents).toHaveLength(3);
+    expect(first.next).toBe(100);
+    const cursor = { ...input, snapshot: first.snapshot, offset: first.next! };
+    const second = yield* service.graph(cursor);
+    expect(second.next).toBeNull();
+    expect([...first.commits, ...second.commits].map((c) => c.hash)).toEqual(
+      (yield* run(["rev-list", "--topo-order", "HEAD"])).split("\n"),
+    );
+    const query = { ...input, snapshot: first.snapshot };
+    for (const [parent, id] of head.parents.entries()) {
+      const view = yield* service.graph({
+        ...query,
+        detail: { hash: head.hash, parent, kind: "commit" },
+      });
+      expect(view.detail?.patch?.trim()).toBe(yield* run(["diff", id, head.hash]));
+    }
+    const compare = yield* service.graph({
+      ...query,
+      detail: { hash: head.hash, parent: 0, kind: "range" },
+    });
+    expect(compare.detail).toMatchObject({ ahead: 4, behind: 0, base });
+    expect(compare.detail?.patch?.trim()).toBe(yield* run(["diff", base, head.hash]));
+    yield* fs.writeFileString(root + "/left", "changed");
+    yield* fs.writeFileString(root + "/added", "new");
+    yield* run(["add", "added"]);
+    yield* fs.writeFileString(root + "/untracked", "not read");
+    for (const [kind, file] of [
+      ["staged", "added"],
+      ["unstaged", "left"],
+      ["untracked", "untracked"],
+    ] as const) {
+      const view = yield* service.graph({ ...query, detail: { hash: head.hash, parent: 0, kind } });
+      expect(view.detail?.patch).toContain(file);
+      expect(view.detail?.patch).not.toContain("not read");
+    }
+    expect(yield* run(["show-ref"])).toBe(before);
+    for (const bad of [
+      { ...input, repository: dir + "/unknown" },
+      { ...input, focus: "HEAD~1" },
+      { ...query, detail: { hash: second.commits[0]!.hash, parent: 0, kind: "commit" as const } },
+    ]) {
+      expect(yield* service.graph(bad).pipe(Effect.flip)).toMatchObject({
+        _tag: "VcsRepositoryDetectionError",
+      });
+    }
+    yield* run(["worktree", "add", dir + "/linked", "left"]);
+    const linked = { ...input, checkout: dir + "/linked", focus: "refs/heads/left" };
+    const other = yield* service.graph(linked);
+    expect(other.head).toBe(other.commits[0]?.hash);
+    yield* fs.writeFileString(dir + "/linked/left", "linked edit");
+    const local = yield* service.graph({
+      ...linked,
+      snapshot: other.snapshot,
+      detail: { kind: "unstaged", hash: other.head!, parent: 0 },
+    });
+    expect(local.detail?.patch).toContain("+linked edit");
+    expect(local.detail?.patch).not.toContain("+changed");
+    expect(yield* service.graph({ ...input, checkout: dir }).pipe(Effect.flip)).toMatchObject({
+      _tag: "VcsRepositoryDetectionError",
+    });
+    yield* run(["branch", "new-tip"]);
+    expect(yield* service.graph(cursor).pipe(Effect.flip)).toMatchObject({
+      _tag: "VcsRepositoryDetectionError",
+    });
+  }).pipe(Effect.provide(fixture)),
+);
+
+it.live("does not infer merge status across shallow or unrelated histories", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const root = dir + "/original";
+    yield* fs.makeDirectory(root);
+    const id = ProjectId.make("graph");
+    const run = (args: string[]) =>
+      git.execute({
+        cwd: root,
+        operation: "graph.edge",
+        args: ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args],
+      });
+    yield* run(["init", "-b", "main"]);
+    yield* fs.writeFileString(root + "/old", "base");
+    yield* run(["add", "."]);
+    yield* run(["commit", "-m", "base"]);
+    yield* run(["mv", "old", "renamed"]);
+    yield* fs.writeFile(root + "/binary", new Uint8Array([0, 1, 2]));
+    yield* run(["add", "."]);
+    yield* run(["commit", "-m", "界".repeat(300)]);
+    yield* run(["clone", "--no-local", "--depth=1", root, dir + "/shallow"]);
+    const service = yield* inspector(dir, root, id);
+    const input = { projectId: id, repository: root };
+    const page = yield* service.graph(input);
+    expect(page.remoteMain).toBeNull();
+    expect(page.commits[0]?.subject).toBe("界".repeat(240));
+    expect(page.commits[0]?.shortened).toBe(true);
+    const detail = yield* service.graph({
+      ...input,
+      snapshot: page.snapshot,
+      detail: { hash: page.head!, kind: "commit", parent: 0 },
+    });
+    expect(detail.detail?.patch).toContain("Binary files");
+    expect(detail.detail?.patch).toContain("rename from old");
+    const shallow = yield* inspector(dir, dir + "/shallow", id);
+    const request = { projectId: id, repository: dir + "/shallow" };
+    const limited = yield* shallow.graph(request);
+    expect(limited.shallow).toBe(true);
+    const edge = yield* shallow.graph({
+      ...request,
+      snapshot: limited.snapshot,
+      detail: { hash: limited.head!, kind: "commit", parent: 0 },
+    });
+    expect(edge.detail).toMatchObject({ ahead: null, behind: null, base: null, patch: null });
+    yield* run(["switch", "--orphan", "unrelated"]);
+    yield* run(["commit", "--allow-empty", "-m", "unrelated"]);
+    const compare = { ...input, baseline: "refs/heads/main" };
+    const diverged = yield* service.graph(compare);
+    const range = yield* service.graph({
+      ...compare,
+      snapshot: diverged.snapshot,
+      detail: { hash: diverged.head!, kind: "range", parent: 0 },
+    });
+    expect(range.detail).toMatchObject({ ahead: null, behind: null, base: null, patch: null });
+  }).pipe(Effect.provide(fixture)),
 );
