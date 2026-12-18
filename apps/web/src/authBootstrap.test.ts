@@ -135,6 +135,34 @@ describe("resolveInitialServerAuthGateState", () => {
     vi.restoreAllMocks();
   });
 
+  it("only returns a disconnected browser to pairing on confirmed session loss", async () => {
+    const session = sequence(
+      authenticatedSession(LOOPBACK_AUTH),
+      authenticatedSession(LOOPBACK_AUTH),
+      unauthenticatedSession(LOOPBACK_AUTH),
+      unauthenticatedSession(LOOPBACK_AUTH),
+    );
+    const testApi = await installAuthApi({ session });
+    const { resolveInitialServerAuthGateState, checkDisconnectedBrowserSession } =
+      await import("./environments/primary/auth");
+    const replace = vi.fn();
+    Object.assign(window.location, { replace });
+    expect(await resolveInitialServerAuthGateState()).toEqual({ status: "authenticated" });
+    await checkDisconnectedBrowserSession(new AbortController().signal);
+    expect(replace).not.toHaveBeenCalled();
+    __setPrimaryHttpRunnerForTests(() => Promise.reject(new TypeError("offline")));
+    await checkDisconnectedBrowserSession(new AbortController().signal);
+    expect(replace).not.toHaveBeenCalled();
+    __setPrimaryHttpRunnerForTests(testApi.run);
+    const stale = new AbortController();
+    const pending = checkDisconnectedBrowserSession(stale.signal);
+    stale.abort();
+    await pending;
+    expect(replace).not.toHaveBeenCalled();
+    await checkDisconnectedBrowserSession(new AbortController().signal);
+    expect(replace).toHaveBeenCalledExactlyOnceWith("/pair");
+  });
+
   it("reuses an in-flight silent bootstrap attempt", async () => {
     const nextSession = sequence(
       unauthenticatedSession(DESKTOP_AUTH),

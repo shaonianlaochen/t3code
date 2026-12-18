@@ -1,5 +1,6 @@
 import { expect } from "e2e";
 
+import { mobileDevAppId, mobileDevScheme } from "../lib/mobile-dev-identity.ts";
 import { MOBILE } from "../e2e.config.ts";
 import { environmentId, runPromise } from "./t3.ts";
 import { IOS, test } from "./t3-mobile.ts";
@@ -16,8 +17,8 @@ test(
     const environment = await runPromise(
       environmentId(`http://${MOBILE.host}:${MOBILE.serverPort}`),
     );
-    await device.openLink(`t3code-dev://threads/${environment}/${threadId}/terminal`, {
-      app: "com.t3tools.t3code.dev",
+    await device.openLink(`${mobileDevScheme}://threads/${environment}/${threadId}/terminal`, {
+      app: mobileDevAppId,
     });
     await device.alert("accept").catch(() => {});
 

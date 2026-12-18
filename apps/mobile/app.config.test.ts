@@ -30,6 +30,7 @@ it.each([
   expect(config.ios?.bundleIdentifier).toBe(identifier);
   expect(config.android?.package).toBe(identifier);
   expect(config.android?.intentFilters).toEqual([]);
+  expect(config.plugins).toContainEqual(["expo-dev-client", { addGeneratedScheme: false }]);
   expect(config.scheme).toBe(
     value === "development" ? "slwb-dev" : value === "preview" ? "slwb-preview" : "slwb",
   );
