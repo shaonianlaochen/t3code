@@ -19,6 +19,15 @@ export function adjudicate(
       many ? keys.includes(identity(c.slot, c.value)) : normalize(c.value) === normalize(value),
     );
   };
+  if (x.ambiguousObject) {
+    const active = rows.filter((c) => c.state === "active");
+    if (
+      !x.denial ||
+      !active.some((c) => c.value === x.value) ||
+      active.some((c) => c.value === x.value + "了")
+    )
+      return "ambiguous_object";
+  }
   const matches = matching(x.value);
   const aggregates = (value: string) => {
     if (!many) return [];

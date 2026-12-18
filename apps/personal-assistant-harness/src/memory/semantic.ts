@@ -47,7 +47,7 @@ export function assessAnalysis(
   raw: string,
   user: string,
   assistant: string,
-): Candidate[] | "denied" | "invalid" | "ignore" | "unverified_withdrawal" {
+): Candidate[] | "denied" | "invalid" | "ignore" | "unverified_withdrawal" | "ambiguous_object" {
   const parsed = decode(raw);
   if (parsed._tag === "None") return "invalid";
   const { act, subject, field, quote, value, previous, assistant_span } = parsed.value;
@@ -89,9 +89,11 @@ export function assessAnalysis(
     (previous && (act !== "correct" || previous === value || !user.includes(previous)))
   )
     return "invalid";
-  const verified = extractStatement(user, value);
+  const verified = extractStatement(user);
   const slot = canonical(field, value);
   const exact = verified.at(-1);
+  if (exact?.ambiguousObject && (!exact.denial || exact.value !== normalize(value)))
+    return "ambiguous_object";
   if (
     exact &&
     exact.slot === slot &&
@@ -125,5 +127,5 @@ export function assessAnalysis(
 export function validateAnalysis(raw: string, user: string, assistant: string) {
   const result = assessAnalysis(raw, user, assistant);
   if (result === "ignore") return [];
-  return result === "unverified_withdrawal" ? "invalid" : result;
+  return result === "unverified_withdrawal" || result === "ambiguous_object" ? "invalid" : result;
 }

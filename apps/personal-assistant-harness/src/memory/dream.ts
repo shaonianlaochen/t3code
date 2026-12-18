@@ -12,6 +12,7 @@ export interface Candidate {
   excerpt?: string;
   literal?: string;
   part?: boolean;
+  ambiguousObject?: boolean;
 }
 const beverage = "饮品";
 export const unsafe =
@@ -28,19 +29,25 @@ const present = new Set(
   ),
 );
 const words = new Intl.Segmenter("zh", { granularity: "word" });
-function objectSpan(value: string, corroboration?: string) {
-  if (!value.endsWith("了")) return value;
-  const last = words.segment(value).containing(value.length - 1);
-  if (last?.segment !== "了" || !last.index) return value;
+function objectSpan(value: string, field: string) {
+  if (!value.endsWith("了")) return { value };
+  const segments = words.segment(value);
+  const last = segments.containing(value.length - 1);
+  if (last?.segment !== "了" || !last.index) return { value };
   const stem = value.slice(0, last.index);
-  // A two-character noun can be segmented as a single Han character + particle.
-  // Do not shorten it on segmentation alone.
-  if (/^\p{Script=Han}$/u.test(stem) && corroboration !== stem) return;
-  return stem;
+  // ICU may split a lexical ending into individual Han characters. The
+  // original beverage grammar already accepts an optional aspect particle.
+  const fragmented =
+    /^\p{Script=Han}+$/u.test(stem) &&
+    Array.from(words.segment(stem)).every((word) => word.segment.length === 1);
+  const ambiguousObject = fragmented && (field !== beverage || stem.length === 1);
+  return { value: stem, ambiguousObject };
 }
 
-export const extract = (raw: string) => extractStatement(raw);
-export function extractStatement(raw: string, corroboration?: string): Candidate[] {
+export const extract = (raw: string) =>
+  extractStatement(raw).filter((item) => !item.ambiguousObject);
+
+export function extractStatement(raw: string): Candidate[] {
   let text = raw.trim().replace(/[。！!]$/u, "");
   if (
     text.length > 80 ||
@@ -52,15 +59,13 @@ export function extractStatement(raw: string, corroboration?: string): Candidate
   )
     return [];
   const statement =
-    /^(?:我(.+?)|(.+?)[，,]?\s*我)(不再|不|没再)?(最喜欢|喜欢|爱|偏爱|住在|居住在|喝)(.+)$/u.exec(
-      text,
-    );
+    /^(?:我(.+?)|(.+?)[，,]?\s*我)(不再|不|没再)(喜欢|爱|偏爱|住在|居住在|喝)(.+)$/u.exec(text);
   const modifier = statement?.[1] ?? statement?.[2];
   if (statement && modifier) {
     const period = /^(?:从|自)(.+?)(?:起|开始)$/u.exec(modifier)?.[1] ?? modifier;
     if (present.has(period) || modifier === "已经") {
       const [, , , negative, verb, value] = statement;
-      text = "我" + (negative ?? (verb === "喝" ? "现在" : "")) + verb + value;
+      text = "我" + negative + verb + value;
     }
   }
   const negated =
@@ -70,7 +75,6 @@ export function extractStatement(raw: string, corroboration?: string): Candidate
   if (negated && !unsafe.test(negated[2]!)) {
     const [item] = extractStatement(
       "我" + (negated[1] === "喝" ? "现在喝" : negated[1]) + negated[2],
-      corroboration,
     );
     return item ? [{ ...item, denial: true }] : [];
   }
@@ -107,10 +111,10 @@ export function extractStatement(raw: string, corroboration?: string): Candidate
     return [{ kind: "relationship", slot: family[1]!, value: family[2]! }];
   for (const [pattern, kind, key] of rules) {
     const rawValue = pattern.exec(text)?.[1];
-    const value =
+    const { value, ambiguousObject } =
       rawValue && (kind === "preference" || key === "居住地")
-        ? objectSpan(rawValue, corroboration)
-        : rawValue;
+        ? objectSpan(rawValue, key)
+        : { value: rawValue };
     if (
       !value ||
       (key === "姓名" && !name.test(value)) ||
@@ -127,6 +131,7 @@ export function extractStatement(raw: string, corroboration?: string): Candidate
         slot: canonical(key, normalized),
         value: normalized,
         literal: value,
+        ...(ambiguousObject ? { ambiguousObject } : {}),
         replaces: key === beverage && text.includes("现在"),
       },
     ];

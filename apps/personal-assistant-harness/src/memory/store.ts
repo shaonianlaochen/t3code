@@ -9,7 +9,7 @@ import * as Queue from "effect/Queue";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { Failure } from "../config.ts";
-import { extract, feedback, type Candidate } from "./dream.ts";
+import { extract, extractStatement, feedback, type Candidate } from "./dream.ts";
 import { loadLexicon, makeIndex, type Claim } from "./search.ts";
 import { fingerprint, type Citation } from "./loss.ts";
 import { makeVault } from "./vault.ts";
@@ -28,6 +28,7 @@ interface Source {
   model: string;
   effort: string | null;
   remote: number;
+  attempted: number;
   seq: number;
   scope: string;
   conversation_id: string;
@@ -114,6 +115,31 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
         origin?.actions.push("superseded_source");
         return;
       }
+    }
+    // A pending assertion can establish an exact target before its chat finishes.
+    if (
+      source &&
+      x.ambiguousObject &&
+      x.denial &&
+      !rows.some((c) => c.state === "active" && (c.value === value || c.value === value + "了"))
+    ) {
+      const pending = yield* sql<{
+        user_text: string;
+      }>`SELECT user_text FROM turns JOIN turn_links USING(seq)
+        WHERE tag=${vault.tag(scope, keys[0]!)} AND seq<${source.seq}
+          AND (state='pending' OR EXISTS(SELECT 1 FROM dream_jobs j WHERE j.seq=turns.seq))`;
+      if (
+        pending.some((t) =>
+          extract(t.user_text).some(
+            (candidate) =>
+              !candidate.denial &&
+              bindEvidence(candidate, t.user_text, "")?.some(
+                ({ item }) => item.slot === x.slot && item.value === value,
+              ),
+          ),
+        )
+      )
+        x = { ...x, ambiguousObject: false };
     }
     const decision = adjudicate(rows, x, aliases, !source, prior);
     if (typeof decision === "string") {
@@ -217,6 +243,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
       (action === "support" && same?.state === "disputed")
     )
       origin?.actions.push("review");
+    else if (action === "replace" && !affected.length && !predecessor) origin?.actions.push("add");
     else origin?.actions.push(action);
     return { id, withdrawals, invalidated: affected.length && !x.denial ? slot : undefined };
   });
@@ -237,6 +264,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
     const [source] =
       yield* sql<Source>`SELECT t.seq,t.user_text,t.created_at,t.memory_receipt,t.conversation_id,t.request_id,
        CASE WHEN NOT EXISTS (SELECT 1 FROM reflection_denials WHERE seq=t.seq AND reason='isolated_dependency') THEN t.assistant_text END assistant_text,c.persona ->> '$.id' scope,c.provider,c.model,c.effort,
+       EXISTS(SELECT 1 FROM model_attempts m WHERE m.seq=t.seq AND m.purpose='analysis') attempted,
        EXISTS(SELECT 1 FROM analysis_jobs a WHERE a.seq=t.seq) remote
        FROM dream_jobs j JOIN turns t ON j.seq=t.seq JOIN conversations c ON c.id=t.conversation_id
        WHERE ${requested === undefined ? sql`1` : sql`j.seq=${requested}`} AND t.state='completed' AND t.memory_receipt ->> '$.actions[0]' IS NOT 'commit_failed' AND (t.error IS NULL OR (t.error='forgotten' AND t.user_text<>'')) ORDER BY j.seq LIMIT 1`;
@@ -315,7 +343,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
     let outcome: string | undefined;
     if (seen) outcome = source.memory_receipt ?? receipt("unknown", "unknown");
     else if (source.remote) {
-      if (readReceipt(source.memory_receipt).analysis === "running") {
+      if (source.attempted || readReceipt(source.memory_receipt).analysis === "running") {
         reason = "analysis_interrupted";
         outcome = receipt("unknown", "unknown");
       } else if (
@@ -357,7 +385,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
       if (signal === "denied") {
         reason = "protected_field";
         outcome = completed(["protected_field"]);
-      } else items = signal ? [signal] : extract(user);
+      } else items = signal ? [signal] : extractStatement(user);
     } else outcome = receipt("skipped", "skipped", "analysis_not_authorized");
     const analysis = outcome ? readReceipt(outcome).analysis : "completed";
     yield* commitAnalysis(source, items, reason, outcome).pipe(

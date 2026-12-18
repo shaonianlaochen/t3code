@@ -1272,6 +1272,13 @@ effectIt.layer(NodeServices.layer)("M2 structured and metered", (it) => {
       expect((yield* c.call(base + "reflection-denials")).data).toMatchObject([
         { reason: "limit_reached" },
       ]);
+      expect((yield* c.call(url)).data).toMatchObject({
+        memory_receipts: [
+          { actions: ["chat_failed"] },
+          { actions: ["chat_failed"] },
+          { analysis: "skipped", status: "skipped", actions: ["limit_reached"] },
+        ],
+      });
       expect(calls).toBe(2);
     }),
   );
@@ -2751,5 +2758,162 @@ effectIt.layer(NodeServices.layer)("M2 memory receipts", (it) => {
       expect(count).toBe(1);
       expect((yield* after.call(memories)).data).toEqual([]);
     }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 review controls", (it) => {
+  it.effect(
+    "does not turn a completed event or a different speaker into a current preference",
+    () =>
+      Effect.gen(function* () {
+        const c = yield* start(yield* fixture, { config: mock });
+        const u = yield* c.create();
+        for (const text of [
+          "我现在喝牛奶",
+          "我已经喝咖啡了。",
+          "今天我爱人喝咖啡。",
+          "我喜欢小知了。",
+        ]) {
+          yield* c.send(u, text);
+          yield* c.call(base + "dream", {});
+        }
+        expect((yield* c.call(memories)).data).toMatchObject([{ value: "牛奶", state: "active" }]);
+        expect((yield* c.call(u)).data).toMatchObject({
+          memory_receipts: [
+            { status: "applied", actions: ["add"] },
+            { status: "no_change" },
+            { status: "no_change" },
+            { status: "needs_confirmation" },
+          ],
+        });
+      }),
+  );
+  it.effect(
+    "requires independent evidence for ambiguous objects, preserving short withdrawals",
+    () =>
+      Effect.gen(function* () {
+        const c = yield* start(yield* fixture, { config: mock });
+        const u = yield* c.create();
+        for (const text of [
+          "我喜欢猫",
+          "我现在喝茶",
+          "我不喜欢猫了。",
+          "我不喝茶了。",
+          "我现在不喜欢知了。",
+        ]) {
+          yield* c.send(u, text);
+          yield* c.call(base + "dream", {});
+        }
+        expect((yield* c.call(memories)).data).toMatchObject([
+          { value: "猫", state: "disputed" },
+          { value: "茶", state: "disputed" },
+        ]);
+        expect((yield* c.call(u)).data).toMatchObject({
+          memory_receipts: [
+            { actions: ["add"] },
+            { actions: ["add"] },
+            { actions: ["withdraw"] },
+            { actions: ["withdraw"] },
+            { status: "needs_confirmation" },
+          ],
+        });
+        expect((yield* c.call(base + "backups", {})).data).toMatchObject({ watermark: 2 });
+      }),
+  );
+  it.effect("does not infer a limit rejection for pre-receipt jobs with a recorded attempt", () =>
+    Effect.gen(function* () {
+      const dir = yield* fixture;
+      const c = yield* start(dir, {
+        config: analysisConfig,
+        fetch: async (url, init) => (await fixtureAnalysis(url, init)) ?? Response.json(completion),
+      });
+      const u = yield* c.create();
+      yield* c.send(u, "这是聊天");
+      yield* c.call(base + "dream", {});
+      yield* c.close;
+      const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
+      try {
+        expect(
+          db.prepare("SELECT state FROM model_attempts WHERE purpose='analysis'").get(),
+        ).toMatchObject({ state: "completed" });
+        db.exec(
+          "ALTER TABLE turns DROP COLUMN memory_receipt; INSERT INTO dream_jobs SELECT seq,'one' FROM turns; INSERT INTO analysis_jobs SELECT seq FROM turns",
+        );
+      } finally {
+        db.close();
+      }
+      let calls = 0;
+      const restarted = yield* start(dir, {
+        config: analysisConfig,
+        fetch: async () => {
+          calls++;
+          return Response.json(completion);
+        },
+      });
+      yield* restarted.call(base + "dream", {});
+      expect((yield* restarted.call(u)).data).toMatchObject({
+        memory_receipts: [{ status: "unknown", analysis: "unknown" }],
+      });
+      expect(calls).toBe(0);
+    }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 statement ordering", (it) => {
+  it.effect(
+    "checks a short withdrawal against an earlier pending atom, never the model alone",
+    () =>
+      Effect.gen(function* () {
+        const ready = Promise.withResolvers<void>(),
+          release = Promise.withResolvers<void>();
+        const c = yield* start(yield* fixture, {
+          config: analysisConfig,
+          fetch: async (url, init) => {
+            const body = await new Request(url, init).json();
+            if (!body.text) {
+              if (body.input.at(-1).content === "我喜欢琴和围棋") {
+                ready.resolve();
+                await release.promise;
+              }
+              return Response.json(completion);
+            }
+            const { user } = JSON.parse(body.input[0].content);
+            if (user === "我喜欢琴和围棋") return (await fixtureAnalysis(url, init))!;
+            return structured({
+              act: "deny",
+              subject: "user",
+              quote: user,
+              field: "喜好",
+              value: user === "我现在不喜欢知了。" ? "知" : "琴",
+              previous: "",
+              assistant_span: "",
+            });
+          },
+        });
+        const u = yield* c.create(),
+          v = yield* c.create();
+        yield* c.send(v, "我现在不喜欢知了。");
+        yield* c.call(base + "dream", {});
+        const first = yield* Effect.forkChild(c.send(u, "我喜欢琴和围棋"));
+        yield* Effect.promise(() => ready.promise);
+        try {
+          yield* c.send(v, "我从本月起不再喜欢琴了。");
+          yield* c.call(base + "dream", {});
+        } finally {
+          release.resolve();
+        }
+        yield* Fiber.join(first);
+        yield* c.call(base + "dream", {});
+        expect((yield* c.call(v)).data).toMatchObject({
+          memory_receipts: [
+            { status: "needs_confirmation", actions: ["ambiguous_object"] },
+            { status: "no_change", actions: ["withdrawal_fence"] },
+          ],
+        });
+        expect((yield* c.call(u)).data).toMatchObject({
+          memory_receipts: [{ status: "partial", actions: ["superseded_source", "add"] }],
+        });
+        expect((yield* c.call(memories)).data).toMatchObject([{ value: "围棋", state: "active" }]);
+      }),
   );
 });

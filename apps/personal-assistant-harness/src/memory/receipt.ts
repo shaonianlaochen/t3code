@@ -17,6 +17,7 @@ const action = Schema.Literals([
   "superseded_target",
   "unverified_withdrawal",
   "ambiguous_evidence",
+  "ambiguous_object",
   "protected_field",
   "invalid_analysis",
   "analysis_failed",
@@ -81,6 +82,7 @@ export function completed(actions: Action[]) {
         a === "dispute" ||
         a === "review" ||
         a === "unverified_withdrawal" ||
+        a === "ambiguous_object" ||
         (a.endsWith("_target") && a !== "superseded_target"),
     )
   )

@@ -128,7 +128,7 @@ export const makeChat = Effect.fn("Chat.make")(function* (
       recent.map((t) => t.seq),
       share,
     );
-    if (extra) input.unshift({ role: "user", content: extra });
+    let reference = extra;
 
     let persona = row.persona;
     if (settings.memory?.analyze_with_model) {
@@ -136,8 +136,10 @@ export const makeChat = Effect.fn("Chat.make")(function* (
         "记忆处理在回复之后异步进行。涉及记忆变更时只能确认收到，不可声称已写入、更新、撤回或删除。以系统回执为准。";
       if (chat.provider === "pi")
         persona = { ...persona, instructions: persona.instructions + "\n" + note };
+      else if (extra) reference = note + extra;
       else input.unshift({ role: "developer", content: note });
     }
+    if (reference) input.unshift({ role: "user", content: reference });
     return {
       persona,
       input,
