@@ -7,9 +7,32 @@ import {
   codexExecLaunchArgs,
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
+  withoutPluginSync,
 } from "./codexLaunchArgs.ts";
 
 describe("codexAppServerArgs", () => {
+  it.each(["--enable plugins", "--enable=plugins"])(
+    "disables marketplace sync only for probes despite %s",
+    (flag) => {
+      const args = codexAppServerArgs(
+        `--enable other ${flag} --profile "Team One" --config features.plugins=true`,
+      );
+      NodeAssert.deepEqual(withoutPluginSync(args), [
+        "app-server",
+        "-c",
+        "thread_unload_delay_secs=0",
+        "--enable",
+        "other",
+        "--profile",
+        "Team One",
+        "--config",
+        "features.plugins=true",
+        "--config",
+        "features.plugins=false",
+      ]);
+      NodeAssert.ok(args.join(" ").includes(flag));
+    },
+  );
   it.each([
     {
       name: "preserves escaped TOML quotes in config values",

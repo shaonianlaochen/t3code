@@ -26,3 +26,18 @@ it("leaves device registration and activities intact when Connect is absent", as
   expect(cloudAccountService.attach).not.toHaveBeenCalled();
   expect(deactivateCloudRelayAccount).not.toHaveBeenCalled();
 });
+
+it("keeps a configured HTTPS diagnostic receiver separate from Connect", () => {
+  const observability = {
+    tracesUrl: "https://collector.example.test/v1/traces",
+    tracesDataset: "test",
+    tracesToken: "example",
+  };
+  expect(resolveCloudPublicConfig({ observability }).observability).toEqual(observability);
+  expect(
+    resolveCloudPublicConfig({
+      observability: { ...observability, tracesUrl: "http://collector.example.test" },
+    }).observability.tracesUrl,
+  ).toBeNull();
+  expect(resolveCloudPublicConfig().observability.tracesUrl).toBeNull();
+});

@@ -174,7 +174,7 @@ describe("DesktopWslServerTree", () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("reuses a completed extraction instead of copying again", () =>
+  it.effect("replaces same-version files from a prior distribution on first use", () =>
     withTempDir((tempDir) =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -193,7 +193,7 @@ describe("DesktopWslServerTree", () => {
 
         yield* fileSystem.writeFileString(
           path.join(serverRoot, "apps/server/dist/bin.mjs"),
-          "v2-should-not-appear",
+          "current-package",
         );
         const second = yield* ensureWith({
           baseDir: tempDir,
@@ -202,7 +202,7 @@ describe("DesktopWslServerTree", () => {
         assert.isTrue(second.ok);
         const root = second.ok ? second.root : "";
         const entry = yield* fileSystem.readFileString(path.join(root, "apps/server/dist/bin.mjs"));
-        assert.equal(entry, "v1");
+        assert.equal(entry, "current-package");
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );

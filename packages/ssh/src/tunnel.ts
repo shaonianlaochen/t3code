@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
@@ -113,6 +114,7 @@ export interface RemoteT3RunnerOptions {
   readonly nodeScriptPath?: string | null;
   readonly nodeEngineRange?: string | null;
   readonly archiveVersion?: string | null;
+  readonly executableSha256?: string | undefined;
   readonly releaseBaseUrl?: string | null;
 }
 
@@ -1159,6 +1161,31 @@ export class SshMissingRunnerError extends Schema.TaggedError<SshMissingRunnerEr
 
 export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string {
   const nodeScriptPath = input?.nodeScriptPath?.trim() || "";
+  if (!T3_CONNECT_INCLUDED && !nodeScriptPath) {
+    const digest = input?.executableSha256?.trim().toLowerCase();
+    if (!digest || !/^[a-f0-9]{64}$/u.test(digest)) {
+      return `#!/bin/sh
+echo 'SSH requires a verified remote executable. Configure T3CODE_SSH_EXECUTABLE_SHA256 for ~/.local/bin/t3-independent or pair the running server directly.' >&2
+exit 1`;
+    }
+    return `#!/bin/sh
+set -eu
+exe="$HOME/.local/bin/t3-independent"
+if [ ! -x "$exe" ] || [ -L "$exe" ] || [ "$(head -c 2 "$exe")" = '#!' ]; then
+  echo 'A standalone remote binary is required. Launcher scripts are not supported.' >&2
+  exit 1
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+  hash=$(sha256sum < "$exe")
+else
+  hash=$(shasum -a 256 < "$exe")
+fi
+if [ "\${hash%% *}" != "${digest}" ]; then
+  echo 'Remote executable checksum mismatch.' >&2
+  exit 1
+fi
+exec "$exe" "$@"`;
+  }
   const archiveVersion = input?.archiveVersion?.trim() || "";
   if (nodeScriptPath === "" && archiveVersion === "") {
     throw new SshMissingRunnerError();
@@ -1193,6 +1220,21 @@ export function buildRemoteNodeEnvScript(input?: RemoteT3RunnerOptions): string 
 }
 
 export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
+  if (!T3_CONNECT_INCLUDED && !isNodeScriptRunner(input) && !input?.executableSha256) {
+    // Reattach an already paired session without running or replacing any remote t3 binary.
+    return String.raw`set -eu
+record=$(cat "$HOME/.t3/userdata/server-runtime.json")
+pid=$(printf '%s' "$record" | sed -nE 's/.*"pid":([1-9][0-9]*),.*/\1/p')
+port=$(printf '%s' "$record" | sed -nE 's/.*"port":([1-9][0-9]{0,4}),.*/\1/p')
+case "$pid:$port" in :*|*:|*[!0-9:]*) exit 1 ;; esac
+[ "$port" -le 65535 ] || exit 1
+case "$record" in
+  *'"origin":"http://127.0.0.1:'"$port"'"'*|*'"origin":"http://localhost:'"$port"'"'*) ;;
+  *) exit 1 ;;
+esac
+kill -0 "$pid"
+printf '{"remotePort":%s,"serverKind":"external"}\n' "$port"`;
+  }
   return applyScriptPlaceholders(REMOTE_LAUNCH_SCRIPT, {
     T3_UPDATE_MARKER_FILE: DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
     T3_UPDATE_TTL_MS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS),
@@ -1217,6 +1259,9 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
 }
 
 function buildRemotePairingScript(stateKey: string, input?: RemoteT3RunnerOptions): string {
+  if (!T3_CONNECT_INCLUDED && !isNodeScriptRunner(input))
+    return `set -- auth pairing create --base-dir "$HOME/.t3" --json
+${buildRemoteT3RunnerScript(input)}`;
   return applyScriptPlaceholders(REMOTE_PAIRING_SCRIPT, {
     T3_STATE_KEY: stateKey,
     T3_ENSURE_T3_HOME_SCRIPT: REMOTE_ENSURE_T3_HOME_SCRIPT,
@@ -2092,7 +2137,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             forceKillAfter: TUNNEL_SHUTDOWN_TIMEOUT_MS,
           })
           .pipe(Effect.ignore);
-        if (!stopRemote) {
+        if (!stopRemote || (!T3_CONNECT_INCLUDED && tunnelEntry.remoteServerKind !== "managed")) {
           return;
         }
         yield* Effect.logDebug("ssh.environment.tunnel.finalizer.start", {
@@ -2344,6 +2389,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             yield* closeTunnelEntry(entry);
           }).pipe(Effect.uninterruptible);
         }
+        if (!T3_CONNECT_INCLUDED && entry?.remoteServerKind !== "managed") return;
         const launcherId = yield* resolveLauncherId;
         yield* runWithSshAuth({
           key,

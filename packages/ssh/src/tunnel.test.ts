@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - Runs the generated runner in a real shell.
+import { vi } from "vite-plus/test";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -34,6 +35,9 @@ import * as SshAuth from "./auth.ts";
 import { remoteStateKey } from "./command.ts";
 import { SshCommandError, SshPasswordPromptError, SshReadinessError } from "./errors.ts";
 import * as SshTunnel from "./tunnel.ts";
+
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 const isSshCommandError = Schema.is(SshCommandError);
 

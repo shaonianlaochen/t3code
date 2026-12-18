@@ -580,7 +580,45 @@ describe("Codex usage history", () => {
   );
 });
 
+const distribution = vi.hoisted(() => ({ connect: true }));
+vi.mock("@t3tools/shared/connectBuild", () => ({
+  get T3_CONNECT_INCLUDED() {
+    return distribution.connect;
+  },
+}));
+
 describe("UsageService", () => {
+  it.effect("reads local usage and missing prices offline until an explicit rates refresh", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
+      const requests: string[] = [];
+      const data = layerService({
+        prefix: "independent-pricing",
+        home,
+        settings,
+        onRatesFetch: (request) => requests.push(request.url),
+        ratesDocument: {
+          "claude-fable-5": { input_cost_per_token: 1e-5, output_cost_per_token: 5e-5 },
+        },
+      });
+      distribution.connect = false;
+      try {
+        const service = yield* UsageService.make.pipe(Effect.provide(data));
+        const summary = yield* service.readSummary(WINDOW);
+        assert.isAbove(summary.buckets.length, 0);
+        assert.strictEqual(summary.pricing.status, "unavailable");
+        assert.deepEqual(requests, []);
+        yield* service.refreshRates;
+        assert.strictEqual(requests.length, 1);
+        yield* TestClock.adjust(Duration.hours(25));
+        yield* service.readSummary(WINDOW);
+        assert.strictEqual(requests.length, 1);
+      } finally {
+        distribution.connect = true;
+      }
+    }),
+  );
   it.effect("keeps pricing metadata paired with the rates used during a concurrent refresh", () =>
     Effect.gen(function* () {
       const { home, settings } = yield* setup;

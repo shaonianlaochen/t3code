@@ -198,6 +198,9 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { toastManager } from "../ui/toast";
 import { WelcomePage } from "./WelcomePage";
 
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
+
 const primaryId = EnvironmentId.make("primary");
 const readyClaude: ServerProvider = {
   instanceId: ProviderInstanceId.make("claudeAgent"),

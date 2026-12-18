@@ -51,18 +51,23 @@ function normalizeSecureUrl(value: unknown): string | null {
   }
   try {
     const url = new URL(raw);
-    return url.protocol === "https:" ? url.toString() : null;
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
   } catch {
     return null;
   }
 }
 
 export function resolveCloudPublicConfig(extra: ExpoExtra = Constants.expoConfig?.extra) {
+  const observability = {
+    tracesUrl: normalizeSecureUrl(extra?.observability?.tracesUrl),
+    tracesDataset: trimNonEmpty(extra?.observability?.tracesDataset),
+    tracesToken: trimNonEmpty(extra?.observability?.tracesToken),
+  };
   if (!T3_CONNECT_INCLUDED) {
     return {
       clerk: { publishableKey: null, jwtTemplate: null },
       relay: { url: null },
-      observability: { tracesUrl: null, tracesDataset: null, tracesToken: null },
+      observability,
     } satisfies CloudPublicConfig;
   }
   return {
@@ -73,11 +78,7 @@ export function resolveCloudPublicConfig(extra: ExpoExtra = Constants.expoConfig
     relay: {
       url: normalizeSecureRelayUrl(trimNonEmpty(extra?.relay?.url) ?? ""),
     },
-    observability: {
-      tracesUrl: normalizeSecureUrl(extra?.observability?.tracesUrl),
-      tracesDataset: trimNonEmpty(extra?.observability?.tracesDataset),
-      tracesToken: trimNonEmpty(extra?.observability?.tracesToken),
-    },
+    observability,
   } satisfies CloudPublicConfig;
 }
 

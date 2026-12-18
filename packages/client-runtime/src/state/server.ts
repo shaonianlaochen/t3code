@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   errorI18nMessage,
   type MarkedText,
@@ -1075,6 +1076,10 @@ export function createServerEnvironmentAtoms<R, E>(
     scheduler: updateScheduler,
     concurrency: configConcurrency,
     execute: Effect.fn("ServerUpdate.updateServer")(function (target, atomRegistry) {
+      if (!T3_CONNECT_INCLUDED)
+        return Effect.fail(
+          new ServerSelfUpdateError({ reason: "No trusted update source is configured." }),
+        );
       const stateAtom = serverUpdateStateAtom(target.environmentId);
       let targetVersion = target.input.targetVersion;
       let fromVersion =

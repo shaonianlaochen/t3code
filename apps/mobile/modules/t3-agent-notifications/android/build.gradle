@@ -7,7 +7,8 @@ group = 'com.t3tools.agentnotifications'
 version = '0.0.0'
 
 def localAlerts = providers.gradleProperty("t3TailnetNotifications").orNull == "true"
-if (localAlerts != (System.getenv("T3CODE_TAILNET_NOTIFICATIONS") == "1")) {
+def distribution = new groovy.json.JsonSlurper().parse(rootProject.file("../../../packages/shared/src/distribution.json"))
+if (localAlerts != (!distribution.connect || System.getenv("T3CODE_TAILNET_NOTIFICATIONS") == "1")) {
   throw new GradleException("Regenerate Android with the same T3CODE_TAILNET_NOTIFICATIONS setting as the bundle.")
 }
 

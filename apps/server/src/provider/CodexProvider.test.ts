@@ -28,6 +28,7 @@ const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
 function makeFakeCodexAppServers() {
   const helpers: Array<{
     readonly codexHome: unknown;
+    readonly pluginsDisabled: boolean;
     readonly crash: Effect.Effect<void>;
     readonly requests: Array<unknown>;
     closed: boolean;
@@ -41,6 +42,11 @@ function makeFakeCodexAppServers() {
         Effect.asVoid,
       );
       const helper = {
+        pluginsDisabled:
+          command._tag === "StandardCommand" &&
+          command.args.includes("features.plugins=false") &&
+          !command.args.includes("plugins") &&
+          !command.args.includes("--enable=plugins"),
         codexHome: command._tag === "StandardCommand" ? command.options.env?.CODEX_HOME : undefined,
         crash,
         requests: [] as Array<unknown>,
@@ -142,6 +148,7 @@ it.effect("reuses one Codex skills helper per launch until it idles out", () =>
     assert.deepStrictEqual(yield* read("/alpha"), ["skill-in-/alpha"]);
     assert.deepStrictEqual(yield* read("/beta"), ["skill-in-/beta"]);
     assert.strictEqual(helpers.length, 1);
+    assert.isFalse(helpers[0]!.pluginsDisabled);
     assert.deepStrictEqual(helpers[0]!.requests, [
       { cwds: ["/alpha"], forceReload: true },
       { cwds: ["/beta"], forceReload: true },
@@ -366,6 +373,40 @@ it("reports native quota only for an OpenAI login on a native route", () => {
   assert.strictEqual(codexCustomEndpoint({}), undefined);
 });
 
+it.effect("keeps the quota helper warm while allowing plugin discovery for the same launch", () =>
+  Effect.gen(function* () {
+    const { helpers, spawner } = makeFakeCodexAppServers();
+    const helper = yield* makeCodexAppServerHelper().pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const launch = {
+      binaryPath: "codex",
+      homePath: "/first",
+      environment: {},
+      launchArgs: "--enable plugins",
+    };
+    const read = helper.withClient({ ...launch, skipPluginSync: true }, () => Effect.void);
+    const skills = yield* makeCodexSkillsProbe(helper).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    yield* read;
+    yield* skills({ ...launch, cwd: "/alpha" });
+    yield* read;
+    assert.deepStrictEqual(
+      helpers.map((h) => [h.pluginsDisabled, h.closed]),
+      [
+        [true, false],
+        [false, false],
+      ],
+    );
+    yield* skills({ ...launch, homePath: "/second", cwd: "/beta" });
+    assert.deepStrictEqual(
+      helpers.map((h) => h.closed),
+      [true, true, false],
+    );
+  }).pipe(Effect.scoped, Effect.provideService(HostProcess.Platform, "linux")),
+);
+
 it.effect("does not reuse usage after a helper switches workspace with the same email", () =>
   Effect.gen(function* () {
     const { helpers, spawner } = makeFakeCodexAppServers();
@@ -373,7 +414,11 @@ it.effect("does not reuse usage after a helper switches workspace with the same 
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
     const codexSettings = yield* decodeCodexSettings({ enabled: true });
-    const read = probeCodexUsageLimits({ helper, codexSettings, environment: {} });
+    const read = probeCodexUsageLimits({
+      helper,
+      codexSettings,
+      environment: { T3CODE_CODEX_LAUNCH_ARGS: "--enable=plugins" },
+    });
     yield* withUsageRefresh(
       Effect.gen(function* () {
         const first = yield* read;
@@ -392,6 +437,7 @@ it.effect("does not reuse usage after a helper switches workspace with the same 
             : undefined,
           "workspace-2",
         );
+        assert.isTrue(helpers.every((h) => h.pluginsDisabled));
         assert.deepStrictEqual(
           helpers.map((h) => h.requests.length),
           [1, 1],

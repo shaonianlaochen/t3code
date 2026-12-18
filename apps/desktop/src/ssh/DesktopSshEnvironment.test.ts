@@ -1,13 +1,18 @@
+import { vi } from "vite-plus/test";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { resolveDesktopSshCliRunner } from "./DesktopSshEnvironment.ts";
+
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 const packagedEnvironment = DesktopEnvironment.DesktopEnvironment.pipe(
   Effect.provide(
@@ -30,6 +35,20 @@ const packagedEnvironment = DesktopEnvironment.DesktopEnvironment.pipe(
 );
 
 describe("resolveDesktopSshCliRunner", () => {
+  it.effect("rejects inherited development overrides in a packaged desktop", () =>
+    Effect.gen(function* () {
+      const environment = yield* packagedEnvironment;
+      const runner = resolveDesktopSshCliRunner(
+        {
+          ...environment,
+          isDevelopment: true,
+          devRemoteT3ServerEntryPath: Option.some("/tmp/untrusted.js"),
+        },
+        {},
+      );
+      assert.isUndefined(runner.nodeScriptPath);
+    }),
+  );
   it.effect("downloads the remote runner from the release mirror", () =>
     Effect.gen(function* () {
       const environment = yield* packagedEnvironment;

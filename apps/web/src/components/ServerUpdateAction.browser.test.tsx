@@ -64,6 +64,9 @@ import {
   type ServerUpdateTarget,
 } from "./ServerUpdateAction";
 
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
+
 const decodeSessionState = Schema.decodeUnknownSync(AuthSessionState);
 
 const legacyAuth = {

@@ -9,7 +9,10 @@ vi.mock("../../scripts/lib/public-config.ts", () => ({
   loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
 }));
 
+const distribution = vi.hoisted(() => ({ connect: true }));
+vi.mock("../../packages/shared/src/distribution.json", () => ({ default: distribution }));
 afterEach(() => {
+  distribution.connect = true;
   vi.unstubAllEnvs();
 });
 
@@ -44,4 +47,18 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("uses local notifications without hosted associations, OTA or cloud fallback", async () => {
+  distribution.connect = false;
+  const config = await loadConfig("preview");
+  expect(config.android?.package).toBe("com.t3tools.t3code.preview");
+  expect(config.plugins).toContain("./plugins/withTailnetNotifications.cjs");
+  expect(config.updates).toEqual({ enabled: false });
+  expect(JSON.stringify(config)).not.toMatch(/app\.t3\.codes|u\.expo\.dev|axiom\.co/);
+  expect(config.extra).toEqual({
+    appVariant: "preview",
+    iosPersonalTeamBuild: false,
+    observability: { tracesUrl: null, tracesDataset: null, tracesToken: null },
+  });
 });

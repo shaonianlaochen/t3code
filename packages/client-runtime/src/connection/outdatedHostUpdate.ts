@@ -113,6 +113,7 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
 
     const capabilities = descriptor.capabilities;
     if (
+      !T3_CONNECT_INCLUDED ||
       capabilities.serverSelfUpdate === undefined ||
       (capabilities.serverSelfUpdate === "desktop-managed" &&
         capabilities.desktopAppUpdate !== true)

@@ -43,6 +43,13 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
+it("keeps provider version checks opt-in and respects explicit choices", () => {
+  expect(decodeServerSettings({}).enableProviderUpdateChecks).toBe(false);
+  expect(
+    decodeServerSettings({ enableProviderUpdateChecks: true }).enableProviderUpdateChecks,
+  ).toBe(true);
+});
+
 it("drops theme defaults from a client's settings patch", () => {
   expect(
     decodeClientServerSettingsPatch({

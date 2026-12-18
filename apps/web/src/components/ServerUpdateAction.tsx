@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -209,6 +210,7 @@ export function ServerUpdatesAction({
         undefined &&
       !refusedCrossing(target, serverConfigs.get(target.environmentId)?.environment.serverVersion),
   );
+  if (!T3_CONNECT_INCLUDED) return null;
   const handleUpdate = async () => {
     if (pending.current) return;
     pending.current = true;
@@ -372,6 +374,7 @@ export function ServerUpdateAction({
     });
   };
 
+  if (!T3_CONNECT_INCLUDED) return null;
   if (updatesDenial !== undefined) {
     return appearance === "icon" ? (
       <ManagedControl reason={updatesDenial}>
@@ -458,6 +461,7 @@ export function OutdatedServerUpdateAction({
 }) {
   const gt = useGT();
   const update = useAtomCommand(updateOutdatedServer, { reportFailure: false });
+  if (!T3_CONNECT_INCLUDED) return null;
   const handleUpdate = async () => {
     if (pendingUpdateEnvironmentIds.has(environmentId)) return;
     pendingUpdateEnvironmentIds.add(environmentId);

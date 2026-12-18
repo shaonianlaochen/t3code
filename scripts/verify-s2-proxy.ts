@@ -23,6 +23,7 @@ export interface DirectSocketAttempt {
 export interface VerificationReport {
   readonly scope: string;
   readonly serverReady: boolean;
+  readonly observationComplete: boolean;
   readonly proxyPort: number;
   readonly totalOutboundThroughProxy: number;
   readonly recordedRequests: ReadonlyArray<RecordedRequest>;
@@ -32,10 +33,12 @@ export interface VerificationReport {
 }
 
 export const shouldFailVerification = (report: {
+  readonly observationComplete: boolean;
   readonly error: string | null;
   readonly forbiddenHits: ReadonlyArray<unknown>;
   readonly directNonLoopbackSocketAttempts: ReadonlyArray<unknown>;
 }) =>
+  !report.observationComplete ||
   report.error !== null ||
   report.forbiddenHits.length > 0 ||
   report.directNonLoopbackSocketAttempts.length > 0;
@@ -46,7 +49,7 @@ const PRELOAD_PATH = NodeURL.fileURLToPath(
 const REPO_ROOT = NodeURL.fileURLToPath(new URL("..", import.meta.url));
 
 const FORBIDDEN_PATTERNS = [
-  /ingest\.t3\.codes/i,
+  /t3\.codes|expo\.dev|registry\.npmjs\.org|github(?:usercontent)?\.com/i,
   /posthog/i,
   /axiom/i,
   /sentry/i,
@@ -150,7 +153,7 @@ async function main() {
   const waitForServer = async (timeoutMs = 20_000) => {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      if (child.exitCode !== null) {
+      if (child.exitCode !== null || child.signalCode !== null) {
         throw new Error(`Server exited early (${child.exitCode}):\n${logs.join("")}`);
       }
       if (logs.join("").includes("T3 Code server is ready.")) {
@@ -163,6 +166,7 @@ async function main() {
   };
 
   let serverReady = false;
+  let observationComplete = false;
   let exitError: unknown = null;
   let directSocketAttempts: DirectSocketAttempt[] = [];
   try {
@@ -173,17 +177,23 @@ async function main() {
   } catch (error) {
     exitError = error;
   } finally {
-    child.kill("SIGTERM");
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        child.kill("SIGKILL");
-        resolve();
-      }, 5_000);
-      child.once("exit", () => {
-        clearTimeout(timer);
-        resolve();
+    observationComplete =
+      serverReady && exitError === null && child.exitCode === null && child.signalCode === null;
+    if (!observationComplete && exitError === null)
+      exitError = new Error("Server exited during observation.");
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM");
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          child.kill("SIGKILL");
+          resolve();
+        }, 5_000);
+        child.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
       });
-    });
+    }
     proxy.close();
     if (NodeFS.existsSync(directSocketLog)) {
       directSocketAttempts = NodeFS.readFileSync(directSocketLog, "utf8")
@@ -202,6 +212,7 @@ async function main() {
     scope:
       "server-process startup (HTTP_PROXY/HTTPS_PROXY + Node net.Socket direct-connect hook; audit only, not production isolation)",
     serverReady,
+    observationComplete,
     proxyPort,
     totalOutboundThroughProxy: recordedRequests.length,
     recordedRequests,

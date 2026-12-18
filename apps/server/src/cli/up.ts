@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -252,6 +253,17 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     (yield* CliState.readCliDesiredCloudLink) &&
     (yield* CliState.readCliDesiredLinkMode) === "publish_only";
   const plan = planRoutes({ ...before, installed: before.service.installed }, flags);
+  if (
+    !T3_CONNECT_INCLUDED &&
+    (!before.service.installed ||
+      (!before.service.current && !before.service.problems?.includes("service-stopped")))
+  ) {
+    return yield* new CliError.UserError({
+      cause: "service",
+      userMessage:
+        "Background installation is unavailable in this build. Start the verified server with `t3 serve` and run `t3 pair`.",
+    });
+  }
   const interactive = !flags.yes && interactiveTerminal();
   let routes = plan.routes;
   if (plan.ask.length > 0 && interactive) {

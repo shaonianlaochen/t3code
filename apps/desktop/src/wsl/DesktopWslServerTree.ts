@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -114,6 +115,8 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  // A version alone cannot distinguish a previous distribution from this package.
+  let extractedHere = false;
   const markerMatches = Effect.gen(function* () {
     const raw = yield* fs.readFileString(join(versionDir, MARKER_FILE_NAME));
     const marker = yield* decodeMarker(raw);
@@ -171,7 +174,7 @@ export const make = Effect.gen(function* () {
         if (!needsExtraction) {
           return { ok: true, root: serverRoot } as const;
         }
-        if (yield* markerMatches) {
+        if ((T3_CONNECT_INCLUDED || extractedHere) && (yield* markerMatches)) {
           yield* sweepStale;
           return { ok: true, root: versionDir } as const;
         }
@@ -188,6 +191,7 @@ export const make = Effect.gen(function* () {
           ),
         );
         if (result.ok) {
+          extractedHere = true;
           yield* sweepStale;
         }
         return result;
