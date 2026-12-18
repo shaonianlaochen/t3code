@@ -1,18 +1,10 @@
-import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-
-import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
-import assetLinks from "../web/public/.well-known/assetlinks.json";
-
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
   loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
 }));
 
-const distribution = vi.hoisted(() => ({ connect: true }));
-vi.mock("../../packages/shared/src/distribution.json", () => ({ default: distribution }));
 afterEach(() => {
-  distribution.connect = true;
   vi.unstubAllEnvs();
 });
 
@@ -29,30 +21,27 @@ it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", 
 });
 
 it.each([
-  [undefined, "com.t3tools.t3code"],
-  ["development", "com.t3tools.t3code.dev"],
-  ["preview", "com.t3tools.t3code.preview"],
-  ["production", "com.t3tools.t3code"],
+  [undefined, "io.github.shaonianlaochen.workbench"],
+  ["development", "io.github.shaonianlaochen.workbench.dev"],
+  ["preview", "io.github.shaonianlaochen.workbench.preview"],
+  ["production", "io.github.shaonianlaochen.workbench"],
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);
   expect(config.ios?.bundleIdentifier).toBe(identifier);
   expect(config.android?.package).toBe(identifier);
-  // Copied thread links open this app only while app.t3.codes lists it.
-  const host = new URL(DEFAULT_HOSTED_APP_URL).host;
-  expect(config.ios?.associatedDomains).toContain(`applinks:${host}`);
-  expect(appleAppSiteAssociation.applinks.details[0]?.appIDs).toContain(
-    `${config.ios?.appleTeamId}.${identifier}`,
+  expect(config.android?.intentFilters).toEqual([]);
+  expect(config.scheme).toBe(
+    value === "development" ? "slwb-dev" : value === "preview" ? "slwb-preview" : "slwb",
   );
-  expect(config.android?.intentFilters?.[0]?.data).toEqual([
-    { scheme: "https", host, pathPrefix: "/threads/" },
-  ]);
-  expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+  expect(config.updates).toEqual({ enabled: false });
+  expect(config.owner).toBeUndefined();
+  expect(config.android?.googleServicesFile).toBeUndefined();
+  expect(config.icon).toBeUndefined();
 });
 
 it("uses local notifications without hosted associations, OTA or cloud fallback", async () => {
-  distribution.connect = false;
   const config = await loadConfig("preview");
-  expect(config.android?.package).toBe("com.t3tools.t3code.preview");
+  expect(config.android?.package).toBe("io.github.shaonianlaochen.workbench.preview");
   expect(config.plugins).toContain("./plugins/withTailnetNotifications.cjs");
   expect(config.updates).toEqual({ enabled: false });
   expect(JSON.stringify(config)).not.toMatch(/app\.t3\.codes|u\.expo\.dev|axiom\.co/);

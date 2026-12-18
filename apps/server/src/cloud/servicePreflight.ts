@@ -1,4 +1,4 @@
-import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
+import { trustedUpdates } from "@t3tools/shared/distribution";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -50,7 +50,7 @@ export function runServicePreflight(input: {
       version,
       // A stale `t3` earlier on PATH (an old npm/nvm global) makes `t3 service install`
       // reinstall itself and report success, so name the exact install and the path check.
-      reason: !T3_CONNECT_INCLUDED
+      reason: !trustedUpdates
         ? "The installed launcher is incompatible. Use a verified local build."
         : [
             `The installed service launcher speaks protocol ${launcherProtocol}, but t3@${version} requires protocol ${SERVICE_LAUNCHER_PROTOCOL}.`,

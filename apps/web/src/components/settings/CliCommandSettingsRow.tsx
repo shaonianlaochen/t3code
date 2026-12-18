@@ -1,3 +1,4 @@
+import { brand } from "@t3tools/shared/distribution";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useMessages } from "gt-react";
 import { useState } from "react";
@@ -14,6 +15,9 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
+function cliCopy(text: string) {
+  return text.replaceAll("T3 Code", brand.name).replace(/\bt3\b/g, brand.command);
+}
 const FAILURE_TITLES = {
   install: msg("Could not install t3"),
   uninstall: msg("Could not remove t3"),
@@ -35,7 +39,7 @@ export function useDesktopCliCommand() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: m(FAILURE_TITLES[action]),
+            title: cliCopy(m(FAILURE_TITLES[action])),
             description:
               error instanceof Error
                 ? (thrownErrorMessage(error, m) ?? error.message)
@@ -97,7 +101,8 @@ export function CliCommandSettingsRow() {
   return (
     <SettingsRow
       {...searchableSetting("cli-command")}
-      description={description}
+      title={brand.command}
+      description={cliCopy(description)}
       control={
         <div className="flex gap-2">
           {state.pathSetup && !state.pathSetup.added ? (

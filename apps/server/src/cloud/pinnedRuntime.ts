@@ -1,4 +1,4 @@
-import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
+import { trustedUpdates } from "@t3tools/shared/distribution";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -372,7 +372,7 @@ export const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInst
 const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(function* (
   input: PinnedRuntimeInstallInput,
 ) {
-  if (!T3_CONNECT_INCLUDED)
+  if (!trustedUpdates)
     return yield* new PinnedRuntimeInstallError({
       step: "verifying the distribution (runtime installation disabled)",
     });

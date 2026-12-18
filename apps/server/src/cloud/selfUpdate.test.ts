@@ -25,6 +25,10 @@ import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
 
 // Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/distribution", async (original) => ({
+  ...(await original<typeof import("@t3tools/shared/distribution")>()),
+  trustedUpdates: true,
+}));
 vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 interface HarnessOptions {
@@ -485,7 +489,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       if (input.servicePlistThroughLink) yield* fs.symlink(realHome, programHome);
       const program = path.join(programHome, "runtime", "versions", input.servicePlistStarts, "t3");
       yield* fs.writeFileString(
-        path.join(agentsDir, "com.t3tools.t3code.service.plist"),
+        path.join(agentsDir, "io.github.shaonianlaochen.workbench.service.plist"),
         `<plist><dict>\n<key>ProgramArguments</key>\n<array>\n<string>${program}</string>\n<string>__service-launcher</string>\n</array>\n</dict></plist>\n`,
       );
     }

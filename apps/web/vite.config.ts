@@ -1,3 +1,4 @@
+import { brand, runtime } from "@t3tools/shared/distribution";
 import * as NodeURL from "node:url";
 import * as NodeZlib from "node:zlib";
 
@@ -28,7 +29,7 @@ Object.assign(process.env, repoEnv);
 // Signal single-origin dev explicitly; loadRepoEnv can restore deleted URL keys from .env.
 const isSingleOriginDev = process.env.T3CODE_SINGLE_ORIGIN_DEV === "1";
 
-const port = Number(process.env.PORT ?? 5733);
+const port = Number(process.env.PORT ?? runtime.webDevPort);
 const explicitHost = process.env.HOST?.trim();
 const host = explicitHost || "localhost";
 const configuredWsUrl = isSingleOriginDev ? undefined : process.env.VITE_WS_URL?.trim();
@@ -210,7 +211,7 @@ function resolveDevProxyTarget(
   }
 }
 
-const devProxyTarget = resolveDevProxyTarget(process.env.T3CODE_PORT, configuredWsUrl);
+const devProxyTarget = resolveDevProxyTarget(process.env.SLWB_PORT, configuredWsUrl);
 
 // Brotli quality 5 encodes in hundreds of ms; default quality 11 would replace transfer stalls with encode stalls.
 function devCompressionPlugin(): Plugin {
@@ -276,13 +277,45 @@ function bootstrapTitlePlugin(): Plugin {
       // The same flag Vite exposes to the app as import.meta.env.DEV.
       development = !config.isProduction;
     },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "manifest.webmanifest",
+        source: JSON.stringify({
+          id: "/" + runtime.namespace,
+          name: brand.name,
+          short_name: brand.name,
+          start_url: "/",
+          scope: "/",
+          display: "standalone",
+          background_color: "#161616",
+          theme_color: "#161616",
+          icons: [],
+        }),
+      });
+    },
+    configureServer(server) {
+      server.middlewares.use("/manifest.webmanifest", (_req, res) => {
+        res.setHeader("Content-Type", "application/manifest+json");
+        res.end(
+          JSON.stringify({
+            id: "/" + runtime.namespace + "-dev",
+            name: brand.name + " Dev",
+            start_url: "/",
+          }),
+        );
+      });
+    },
     transformIndexHtml(html) {
       const stageLabel = resolveWebAppStageLabel({
         hostedAppChannel: configuredHostedAppChannel,
         development,
       });
-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
-      return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+      const title = formatAppDisplayName({ baseName: brand.name, stageLabel });
+      return html
+        .replaceAll("__PRODUCT_NAME__", brand.name)
+        .replaceAll("__NAMESPACE__", runtime.namespace)
+        .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
     },
   };
 }
@@ -312,6 +345,8 @@ export default defineConfig(({ command }) => {
         },
       },
     },
+    // Do not ship upstream icons or verified-domain associations with this origin.
+    publicDir: false,
     assetsInclude: ["**/*.wasm"],
     plugins: [
       bootstrapTitlePlugin(),

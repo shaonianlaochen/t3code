@@ -1,3 +1,4 @@
+import { trustedUpdates } from "@t3tools/shared/distribution";
 // @effect-diagnostics nodeBuiltinImport:off
 // Windows cleanup must outlive this executable to delete its directory; scoped ChildProcess kills children on exit.
 import * as NodeChildProcess from "node:child_process";
@@ -211,6 +212,10 @@ export const uninstallCommand = Command.make("uninstall", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      if (!trustedUpdates)
+        return yield* new CliUninstallError({
+          reason: "This local build does not manage installed versions.",
+        });
       const logLevel = yield* GlobalFlag.LogLevel;
       const config = yield* resolveCliAuthConfig(flags, logLevel);
       return yield* runUninstall({ baseDir: config.baseDir, assumeYes: flags.yes }).pipe(

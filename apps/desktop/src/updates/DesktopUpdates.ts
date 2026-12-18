@@ -1,4 +1,4 @@
-import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
+import { trustedUpdates } from "@t3tools/shared/distribution";
 import {
   DESKTOP_UPDATE_RESTART_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
@@ -486,7 +486,7 @@ export const make = Effect.gen(function* () {
   );
 
   const resolveDisabledReason = Effect.gen(function* () {
-    if (!T3_CONNECT_INCLUDED)
+    if (!trustedUpdates)
       return Option.some("Updates are disabled until a trusted distribution is configured.");
     const hasFeedConfig = yield* hasUpdateFeedConfig;
     return Option.fromNullishOr(

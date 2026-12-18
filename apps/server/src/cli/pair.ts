@@ -1,3 +1,5 @@
+import { brand } from "@t3tools/shared/distribution";
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
 import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   type AuthEnvironmentScope,
@@ -290,7 +292,7 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
       bases.push(worktreeHome);
       inLinkedWorktree = true;
     } else {
-      const envHome = yield* Config.String("T3CODE_HOME").pipe(Config.option);
+      const envHome = yield* Config.String("SLWB_HOME").pipe(Config.option);
       bases.push(yield* resolveBaseDir(Option.getOrUndefined(envHome)));
     }
   }
@@ -492,7 +494,7 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
     return yield* environmentAuth.createPairingLink({
       scopes: input.scopes,
       subject: "one-time-token",
-      label: Option.getOrElse(input.label, () => "t3 pair"),
+      label: Option.getOrElse(input.label, () => `${brand.command} pair`),
       ...(Option.isSome(input.ttl) ? { ttl: input.ttl.value } : {}),
     });
   }).pipe(
@@ -562,9 +564,7 @@ export const pairCommand = Command.make("pair", {
         return yield* new IncompatibleServerProtocolError({
           serverVersion: target.descriptor.serverVersion,
           serverProtocolVersion,
-          pairCommand: !T3_CONNECT_INCLUDED
-            ? `t3 pair${baseDirArgs}`
-            : `npx t3@${target.descriptor.serverVersion} pair${baseDirArgs}`,
+          pairCommand: `${brand.command} pair${baseDirArgs}`,
         });
       }
 
@@ -608,6 +608,7 @@ export const pairCommand = Command.make("pair", {
       }
 
       const config = yield* makePairServerConfig({ target, logLevel });
+      checkStateOwner(config.stateDir, true);
       const issued = yield* mintPairingLink({
         config,
         scopes: flags.scopes,

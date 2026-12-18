@@ -1,3 +1,4 @@
+import { runtime } from "@t3tools/shared/distribution";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Digest is effectful; this resolves the dev token synchronously at startup.
 import * as NodeCrypto from "node:crypto";
 import { AuthSessionId } from "@t3tools/contracts";
@@ -26,7 +27,7 @@ export function resolveReusableDevAuth(
   return {
     credential: Redacted.value(token),
     sessionId: AuthSessionId.make(`${REUSABLE_DEV_SESSION_PREFIX}${tokenId}`),
-    cookieName: `t3_dev_session_${tokenId}`,
+    cookieName: `${runtime.namespace}_dev_session_${tokenId}`,
     matches: (credential: string) =>
       Mac.timingSafeEqual(hash, NodeCrypto.createHash("sha256").update(credential).digest()),
   };

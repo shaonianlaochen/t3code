@@ -1,3 +1,4 @@
+import { brand, attribution } from "@t3tools/shared/distribution";
 import { doctorCommand } from "./cli/doctor.ts";
 import { policyCommand } from "./cli/policy.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -62,7 +63,7 @@ const connectUnavailableCommand = Command.make("connect", {
   Command.withHandler(() =>
     Effect.fail(
       new CliError.ShowHelp({
-        commandPath: ["t3", "connect"],
+        commandPath: [brand.command, "connect"],
         errors: [new ConnectPublicConfigMissingError({ cause: connectPublicConfigMissingMessage })],
       }),
     ),
@@ -70,37 +71,37 @@ const connectUnavailableCommand = Command.make("connect", {
 );
 
 export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
-  Command.make("t3", { ...sharedServerCommandFlags }).pipe(
+  Command.make(brand.command, { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
-      "Run T3 Code in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
+      `Run ${brand.name} (${brand.zh}) in this terminal and open it in your browser. ${attribution}`,
     ),
     Command.withHandler(runDefaultServerCommand),
     Command.withSubcommands([
       Command.make("help").pipe(
         Command.withDescription("Show command help."),
         Command.withHandler(() =>
-          Effect.fail(new CliError.ShowHelp({ commandPath: ["t3"], errors: [] })),
+          Effect.fail(new CliError.ShowHelp({ commandPath: [brand.command], errors: [] })),
         ),
       ),
       acpMcpBridgeCommand,
       acpMcpCallCommand,
       startCommand,
-      serveCommand,
-      appCommand,
-      pairCommand,
+      serveCommand.pipe(Command.withDescription("Start the local server.")),
+      appCommand.pipe(Command.withDescription("Open a project in the running desktop app.")),
+      pairCommand.pipe(Command.withDescription("Create a pairing link for this server.")),
       authCommand,
-      environmentCommand,
-      browserCommand,
+      environmentCommand.pipe(Command.withDescription("Manage connected environments.")),
+      browserCommand.pipe(Command.withDescription("Manage the headless browser on this host.")),
       projectCommand,
       threadCommand,
-      feedbackCommand,
+      feedbackCommand.pipe(Command.unlisted),
       workflowCommand,
-      upCommand,
+      upCommand.pipe(Command.withDescription("Configure direct remote access.")),
       statusCommand,
-      serviceCommand,
-      updateCommand,
-      installCommand,
-      uninstallCommand,
+      serviceCommand.pipe(Command.unlisted),
+      updateCommand.pipe(Command.unlisted),
+      installCommand.pipe(Command.unlisted),
+      uninstallCommand.pipe(Command.unlisted),
       // bin.ts runs the bare service invocation; this keeps flags and help working like other commands.
       Command.make("__service-launcher").pipe(
         Command.unlisted,
@@ -116,7 +117,7 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       traceCommand,
       doctorCommand,
       policyCommand,
-      triageCommand,
+      triageCommand.pipe(Command.withDescription("Investigate an issue using local logs.")),
       cloudEnabled ? connectCommand : connectUnavailableCommand,
     ]),
   );

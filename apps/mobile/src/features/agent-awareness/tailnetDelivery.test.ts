@@ -85,7 +85,7 @@ const write = vi.fn((_key: string, value: string) => {
 });
 vi.mock("@t3tools/shared/connectBuild", () => import("./localBuild"));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => native }));
-vi.mock("expo-constants", () => ({ default: { expoConfig: { scheme: "t3code" } } }));
+vi.mock("expo-constants", () => ({ default: { expoConfig: { scheme: "slwb" } } }));
 vi.mock("react-native", () => ({
   Platform: { OS: "android", Version: 35 },
   PermissionsAndroid: { request, PERMISSIONS: { POST_NOTIFICATIONS: "test" } },
@@ -138,7 +138,7 @@ it("only delivers after live authentication, persists the latest unread event an
   expect(native.post).not.toHaveBeenCalled();
   registry.set(shell, snapshot(5, "live", session, [base.id, ThreadId.make("second")]));
   expect(native.post).toHaveBeenCalledTimes(2);
-  expect(native.post).toHaveBeenCalledWith(id, base.id, "completed", "t3code", true);
+  expect(native.post).toHaveBeenCalledWith(id, base.id, "completed", "slwb", true);
   stop();
   stop = installTailnetAlerts();
   registry.set(shell, snapshot(5));
@@ -148,7 +148,7 @@ it("only delivers after live authentication, persists the latest unread event an
   registry.set(visible, null);
   registry.set(shell, snapshot(7));
   expect(native.post).toHaveBeenCalledTimes(3);
-  expect(native.post).toHaveBeenLastCalledWith(id, base.id, "completed", "t3code", false);
+  expect(native.post).toHaveBeenLastCalledWith(id, base.id, "completed", "slwb", false);
   registry.set(verified, { key: session, auth: { ...auth, permissions: [] } });
   registry.set(shell, snapshot(8));
   expect(native.post).toHaveBeenCalledTimes(3);
@@ -200,13 +200,13 @@ it("waits for a current snapshot on a cold tap, and falls back on revoked or sta
   registry.set(shell, snapshot(2, "cached"));
   stop = installTailnetAlerts();
   const open = vi.fn();
-  const link = "t3code://local-alert/lab/" + encodeURIComponent(base.id);
+  const link = "slwb://local-alert/lab/" + encodeURIComponent(base.id);
   expect(consumeTailnetLink(link, open)).toBe(true);
   registry.set(catalogValueAtom, catalog);
   expect(open).not.toHaveBeenCalled();
   registry.set(shell, snapshot(2));
   expect(open).toHaveBeenCalledExactlyOnceWith("/threads/lab/" + encodeURIComponent(base.id));
-  consumeTailnetLink("t3code://local-alert/lab/missing", open);
+  consumeTailnetLink("slwb://local-alert/lab/missing", open);
   expect(open).toHaveBeenLastCalledWith("/");
   registry.set(shell, snapshot(2, "cached"));
   consumeTailnetLink(link, open);
@@ -216,7 +216,7 @@ it("waits for a current snapshot on a cold tap, and falls back on revoked or sta
   consumeTailnetLink(link, open);
   expect(open).toHaveBeenCalledTimes(4);
   expect(open).toHaveBeenLastCalledWith("/");
-  expect(consumeTailnetLink("t3code://auth/codex", open)).toBe(false);
+  expect(consumeTailnetLink("slwb://auth/codex", open)).toBe(false);
 });
 
 it("confirms a background completion once, and drops superseded or disconnected wakes", async () => {
@@ -246,7 +246,7 @@ it("retires a resolved approval even if Android refuses its replacement", async 
       createdAt: DateTime.makeUnsafe(1781913602000),
     }),
   );
-  expect(native.post).toHaveBeenCalledWith(id, base.id, "waiting_for_approval", "t3code", false);
+  expect(native.post).toHaveBeenCalledWith(id, base.id, "waiting_for_approval", "slwb", false);
   native.post.mockReturnValueOnce(false);
   registry.set(shell, snapshot(3));
   expect(native.cancel).toHaveBeenCalledWith(id, base.id);
@@ -271,7 +271,7 @@ it.each([true, base.id])(
     vi.advanceTimersByTime(3000);
     expect(native.post.mock.calls.map((call) => call[4])).toEqual([true, true]);
     registry.set(shell, snapshot(4));
-    expect(native.post).toHaveBeenLastCalledWith(id, base.id, "completed", "t3code", false);
+    expect(native.post).toHaveBeenLastCalledWith(id, base.id, "completed", "slwb", false);
     registry.set(shell, snapshot(5, "cached"));
     registry.set(shell, snapshot(6, "live", session, ids, true));
     await setAlerts(id, false);

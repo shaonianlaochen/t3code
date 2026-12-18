@@ -275,6 +275,14 @@
       "types": "./src/cliArgs.ts",
       "import": "./src/cliArgs.ts"
     },
+    "./distribution": {
+      "types": "./src/distribution.ts",
+      "import": "./src/distribution.ts"
+    },
+    "./distributionHome": {
+      "types": "./src/distributionHome.ts",
+      "import": "./src/distributionHome.ts"
+    },
     "./connectBuild": {
       "types": "./src/connectBuild.ts",
       "import": "./src/connectBuild.ts"

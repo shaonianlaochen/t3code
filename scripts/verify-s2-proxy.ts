@@ -123,7 +123,7 @@ async function main() {
     HOME: fakeHome,
     USER: "t3",
     LANG: "C.UTF-8",
-    T3CODE_HOME: fakeT3Home,
+    SLWB_HOME: fakeT3Home,
     HTTP_PROXY: proxyUrl,
     HTTPS_PROXY: proxyUrl,
     ALL_PROXY: proxyUrl,

@@ -1,4 +1,4 @@
-import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
+import { trustedUpdates } from "@t3tools/shared/distribution";
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   ServerSelfUpdateError,
@@ -50,7 +50,7 @@ export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
   readonly launcherManaged: boolean;
 }): ServerSelfUpdateCapability | null {
-  if (!T3_CONNECT_INCLUDED) return null;
+  if (!trustedUpdates) return null;
   if (input.desktopManaged) return "desktop-managed" as const;
   return input.launcherManaged ? ("boot-service" as const) : null;
 }
@@ -152,7 +152,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
   const inFlight = yield* Ref.make(false);
 
-  if (T3_CONNECT_INCLUDED)
+  if (trustedUpdates)
     yield* pruneRuntimesOnStart({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
       Effect.forkScoped,
     );
@@ -177,7 +177,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
     "cloud.server_self_update.update",
   )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
-    if (!T3_CONNECT_INCLUDED) return yield* failWith("No trusted update source is configured.");
+    if (!trustedUpdates) return yield* failWith("No trusted update source is configured.");
     const policyRefusal = managedUpdateRefusal(
       policy.document,
       capability === "boot-service" ? cliReleaseChannelOf(input.targetVersion.trim()) : undefined,

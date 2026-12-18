@@ -1,3 +1,4 @@
+import { brand, attribution } from "@t3tools/shared/distribution";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
@@ -2567,6 +2568,17 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
+        <SettingsRow
+          title={`${brand.name} · ${brand.zh}`}
+          description={
+            <>
+              {" "}
+              {brand.crew} · {brand.harness}
+              <br />
+              {attribution}
+            </>
+          }
+        />
         <MobileAppSettingsRow />
         {primaryEnvironmentId === null ? null : (
           <SettingsRow

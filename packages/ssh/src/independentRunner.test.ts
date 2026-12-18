@@ -18,7 +18,7 @@ it("rejects archive discovery before consulting PATH, a cached version or a mirr
 
 it("only executes the provisioned remote binary after its digest matches", () => {
   const script = buildRemoteT3RunnerScript({ executableSha256: "a".repeat(64) });
-  expect(script).toContain('exe="$HOME/.local/bin/t3-independent"');
+  expect(script).toContain('exe="$HOME/.local/bin/slwb"');
   expect(script).toContain("a".repeat(64));
   expect(script).toContain('exec "$exe" "$@"');
   expect(script).not.toContain("command -v t3");
@@ -59,7 +59,7 @@ it.skipIf(!NodeFS.existsSync("/bin/sh"))(
       }
       record("http://127.0.0.1:4888", 0);
       expect(run(attach).status).not.toBe(0);
-      const exe = home + "/.local/bin/t3-independent";
+      const exe = home + "/.local/bin/slwb";
       NodeFS.mkdirSync(home + "/.local/bin", { recursive: true });
       const digest = () =>
         NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(exe)).digest("hex");

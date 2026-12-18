@@ -1,0 +1,13 @@
+name: slwb-local
+services:
+  workbench:
+    image: "slwb-local@sha256:${SLWB_DIGEST:?Supply the independently verified local digest}"
+    pull_policy: never
+    ports:
+      - "127.0.0.1:43773:43773"
+    volumes:
+      - state:/var/lib/slwb
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  state: {}

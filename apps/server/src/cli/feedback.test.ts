@@ -128,6 +128,10 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
       yield* expectOneLine(args, baseDir, stderr);
     }
     // Off is read from the settings file alone: listing opened no database, so none exists.
+    yield* fs.writeFileString(
+      path.join(baseDir, "userdata", ".distribution-id"),
+      "io.github.shaonianlaochen.workbench",
+    );
     const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
     expect(yield* fs.exists(dbPath)).toBe(false);
     const turnOn = (dir: string) =>
@@ -165,6 +169,10 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
     // A database from before agent feedback, with no table for it, lists nothing.
     const older = yield* fs.makeTempDirectoryScoped({ prefix: "t3-feedback-cli-" });
     yield* fs.makeDirectory(path.join(older, "userdata"), { recursive: true });
+    yield* fs.writeFileString(
+      path.join(older, "userdata", ".distribution-id"),
+      "io.github.shaonianlaochen.workbench",
+    );
     yield* turnOn(older);
     const olderDatabase = new NodeSqlite.DatabaseSync(
       path.join(older, "userdata", "statev2.sqlite"),
@@ -230,7 +238,7 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { SLWB_PORT: "3773" } })),
       ),
     ),
   ),

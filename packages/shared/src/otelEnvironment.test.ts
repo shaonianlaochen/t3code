@@ -257,14 +257,14 @@ describe("OtelEnvironment", () => {
     });
     it.each([
       {
-        name: "T3CODE_OTLP_*_URL wins over a signal the OTEL variables turned off",
+        name: "SLWB_OTLP_*_URL wins over a signal the OTEL variables turned off",
         otel: withLogs(OtelEnvironment.OtelSignal.Off()),
         t3Url: "http://t3:4318/v1/logs",
         expected: {
           url: "http://t3:4318/v1/logs",
           export: t3Export,
           source: "environment" as const,
-          variable: "T3CODE_OTLP_LOGS_URL",
+          variable: "SLWB_OTLP_LOGS_URL",
         },
       },
       {
@@ -289,7 +289,7 @@ describe("OtelEnvironment", () => {
         expected: undefined,
       },
       {
-        name: "an unset signal takes the first non-blank fallback, without the T3CODE_OTLP_HEADERS",
+        name: "an unset signal takes the first non-blank fallback, without the SLWB_OTLP_HEADERS",
         otel: withLogs(OtelEnvironment.OtelSignal.Unset()),
         t3Url: undefined,
         expected: {
@@ -405,64 +405,64 @@ describe("isRelayTracingEnabled", () => {
     assert.isFalse(
       OtelEnvironment.isRelayTracingEnabled({
         DO_NOT_TRACK: "true",
-        T3CODE_TELEMETRY_ENABLED: "1",
+        SLWB_TELEMETRY_ENABLED: "1",
       }),
     );
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({ DO_NOT_TRACK: "0" }));
     assert.isTrue(
       OtelEnvironment.isRelayTracingEnabled({
         DO_NOT_TRACK: "0",
-        T3CODE_TELEMETRY_ENABLED: "true",
+        SLWB_TELEMETRY_ENABLED: "true",
       }),
     );
     assert.isTrue(
       OtelEnvironment.isRelayTracingEnabled({
         DO_NOT_TRACK: "",
-        T3CODE_TELEMETRY_ENABLED: "true",
+        SLWB_TELEMETRY_ENABLED: "true",
       }),
     );
   });
 
   it("defaults off and respects explicit opt-in plus the T3CODE SDK kill switch", () => {
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({}));
-    assert.isTrue(OtelEnvironment.isRelayTracingEnabled({ T3CODE_TELEMETRY_ENABLED: "true" }));
+    assert.isTrue(OtelEnvironment.isRelayTracingEnabled({ SLWB_TELEMETRY_ENABLED: "true" }));
     assert.isFalse(
       OtelEnvironment.isRelayTracingEnabled({
-        T3CODE_TELEMETRY_ENABLED: "true",
+        SLWB_TELEMETRY_ENABLED: "true",
         OTEL_SDK_DISABLED: "true",
       }),
     );
     assert.isTrue(
       OtelEnvironment.isRelayTracingEnabled({
-        T3CODE_TELEMETRY_ENABLED: "true",
+        SLWB_TELEMETRY_ENABLED: "true",
         OTEL_SDK_DISABLED: "true",
         T3CODE_OTEL_SDK_DISABLED: "false",
       }),
     );
     assert.isFalse(
       OtelEnvironment.isRelayTracingEnabled({
-        T3CODE_TELEMETRY_ENABLED: "true",
+        SLWB_TELEMETRY_ENABLED: "true",
         OTEL_SDK_DISABLED: "false",
         T3CODE_OTEL_SDK_DISABLED: "true",
       }),
     );
   });
 
-  it("is off on a CI runner unless T3CODE_TELEMETRY_ENABLED turns it on", () => {
+  it("is off on a CI runner unless SLWB_TELEMETRY_ENABLED turns it on", () => {
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({ CI: "true" }));
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({ JENKINS_URL: "https://ci.example" }));
     assert.isTrue(
-      OtelEnvironment.isRelayTracingEnabled({ CI: "true", T3CODE_TELEMETRY_ENABLED: "true" }),
+      OtelEnvironment.isRelayTracingEnabled({ CI: "true", SLWB_TELEMETRY_ENABLED: "true" }),
     );
     assert.isFalse(
-      OtelEnvironment.isRelayTracingEnabled({ CI: "true", T3CODE_TELEMETRY_ENABLED: "false" }),
+      OtelEnvironment.isRelayTracingEnabled({ CI: "true", SLWB_TELEMETRY_ENABLED: "false" }),
     );
   });
 
   it.effect("product opt-out beats SDK enable without disabling user-configured tracing", () =>
     Effect.gen(function* () {
       const env = {
-        T3CODE_TELEMETRY_ENABLED: "false",
+        SLWB_TELEMETRY_ENABLED: "false",
         T3CODE_OTEL_SDK_DISABLED: "false",
         OTEL_SDK_DISABLED: "true",
         OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://user.example.test/v1/traces",
