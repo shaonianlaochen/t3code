@@ -1661,7 +1661,7 @@ const BuildEnvConfig = Config.all({
   verbose: Config.Boolean("T3CODE_DESKTOP_VERBOSE").pipe(Config.withDefault(false)),
   mockUpdates: Config.Boolean("T3CODE_DESKTOP_MOCK_UPDATES").pipe(Config.withDefault(false)),
   mockUpdateServerPort: Config.String("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(Config.option),
-  wslRuntime: Config.String("T3CODE_DESKTOP_WSL_RUNTIME").pipe(Config.option),
+  wslRuntime: Config.String("SLWB_DESKTOP_WSL_RUNTIME").pipe(Config.option),
 });
 
 const MockUpdateServerPortSchema = Schema.NumberFromString.check(
@@ -2800,6 +2800,7 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
   return `${trimmed.slice(0, versionSeparator)}/${trimmed.slice(versionSeparator + 1)}`;
 }
 
+export const windowsDesktopExecutable = `${runtime.namespace}.exe`;
 export function resolveDesktopProductName(version: string): string {
   return resolveDesktopUpdateChannel(version) === "nightly"
     ? `${brand.name} (Nightly)`
@@ -3071,6 +3072,7 @@ const assertPlatformBuildResources = Effect.fn("assertPlatformBuildResources")(f
 
 // The digest verifies extraction and names the cache; hash the exact archive bytes that ship.
 export const stageWslRuntimeArchive = Effect.fn("stageWslRuntimeArchive")(function* (input: {
+  readonly expectedSha256: string;
   readonly sourceArchivePath: string;
   readonly archivePath: string;
   readonly hashPath: string;
@@ -3090,6 +3092,12 @@ export const stageWslRuntimeArchive = Effect.fn("stageWslRuntimeArchive")(functi
     .stream(input.archivePath)
     .pipe(Stream.runForEach((chunk) => Effect.sync(() => hash.update(chunk))));
   const digest = hash.digest("hex");
+  if (!/^[a-f0-9]{64}$/.test(input.expectedSha256) || digest !== input.expectedSha256) {
+    yield* fs.remove(input.archivePath);
+    return yield* Effect.fail(
+      new Error("WSL runtime does not match the independently verified digest."),
+    );
+  }
   yield* fs.writeFileString(input.hashPath, `${digest}\n`);
   yield* Effect.log(
     `[desktop-artifact] Staged WSL runtime archive at ${input.archivePath} (${digest}).`,
@@ -3098,7 +3106,7 @@ export const stageWslRuntimeArchive = Effect.fn("stageWslRuntimeArchive")(functi
 
 // Match cliArchiveStem without its circular import. WSL uses the Windows host's architecture.
 export const wslRuntimeArchiveStem = (version: string, arch: typeof BuildArch.Type): string =>
-  `t3-${version}-linux-${arch}`;
+  `${brand.command}-${version}-linux-${arch}`;
 
 export const parseWslRuntimeArchiveMembers = (listing: string): ReadonlyArray<string> =>
   listing
@@ -3559,7 +3567,7 @@ export const validateWindowsPackagedPayload = Effect.fn(
         ),
       );
     }
-    const requiredMembers = [`${stem}/t3`, `${stem}/client`, `${stem}/node_modules`];
+    const requiredMembers = [`${stem}/${brand.command}`, `${stem}/client`, `${stem}/node_modules`];
     const missingMembers = requiredMembers.filter((member) => !members.includes(member));
     const ptyCandidates = [
       `${stem}/node_modules/node-pty/build/Release/pty.node`,
@@ -3901,16 +3909,17 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     verbose: options.verbose,
   });
 
-  yield* assertPlatformBuildResources(
-    options.platform,
-    stageResourcesDir,
-    {
-      macIconPng: path.join(repoRoot, iconAssets.macIconPng),
-      linuxIconPng: path.join(repoRoot, iconAssets.linuxIconPng),
-      windowsIconIco: path.join(repoRoot, iconAssets.windowsIconIco),
-    },
-    options.verbose,
-  );
+  if (release.assetsApproved)
+    yield* assertPlatformBuildResources(
+      options.platform,
+      stageResourcesDir,
+      {
+        macIconPng: path.join(repoRoot, iconAssets.macIconPng),
+        linuxIconPng: path.join(repoRoot, iconAssets.linuxIconPng),
+        windowsIconIco: path.join(repoRoot, iconAssets.windowsIconIco),
+      },
+      options.verbose,
+    );
 
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
@@ -4068,6 +4077,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime })
   ) {
     yield* stageWslRuntimeArchive({
+      expectedSha256: (yield* HostProcess.Environment).SLWB_DESKTOP_WSL_RUNTIME_SHA256 ?? "",
       sourceArchivePath: options.wslRuntime,
       archivePath: path.join(stageAppDir, WSL_RUNTIME_ARCHIVE_EXTRA_RESOURCE.from),
       hashPath: path.join(stageAppDir, WSL_RUNTIME_ARCHIVE_HASH_EXTRA_RESOURCE.from),
@@ -4163,7 +4173,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (options.platform === "win") {
     yield* validateWindowsPackagedPayload({
       stageDistDir,
-      appExecutableName: `${resolveDesktopProductName(appVersion)}.exe`,
+      appExecutableName: windowsDesktopExecutable,
       targetArch: options.arch,
       appVersion,
       expectWslRuntime: bundlesWslRuntime({
@@ -4305,7 +4315,7 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   ),
   wslRuntime: Flag.String("wsl-runtime").pipe(
     Flag.withDescription(
-      "Path to the Linux CLI release archive (t3-<version>-linux-x64.tar.gz) to embed as the WSL runtime of a Windows build (env: T3CODE_DESKTOP_WSL_RUNTIME).",
+      "Path to the Linux CLI release archive (lio-<version>-linux-x64.tar.gz, pin SLWB_DESKTOP_WSL_RUNTIME_SHA256 separately) to embed as the WSL runtime of a Windows build (env: SLWB_DESKTOP_WSL_RUNTIME).",
     ),
     Flag.optional,
   ),

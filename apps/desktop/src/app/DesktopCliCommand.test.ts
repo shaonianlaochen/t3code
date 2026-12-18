@@ -375,6 +375,25 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
     }),
   );
 
+  it.effect("does not install over a Windows PATH command outside the default folders", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const tools = path.join(home, "tools");
+      yield* fs.makeDirectory(tools);
+      const foreign = path.join(tools, "lio.exe");
+      yield* fs.writeFileString(foreign, "foreign");
+      const { registry, spawner } = fakePowerShell(tools);
+      const command = yield* commandIn({ home, platform: "win32" }, spawner);
+      yield* command.installOnFirstLaunch;
+      expect((yield* Effect.flip(command.install)).message).toContain(foreign);
+      expect((yield* command.state).shadowedBy).toBe(foreign);
+      expect(registry.writes).toBe(0);
+      expect(yield* fs.readFileString(foreign)).toBe("foreign");
+    }),
+  );
+
   it.effect("leaves the Windows PATH alone when it cannot be read", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -43,6 +43,7 @@ export function checkDistribution() {
       docker.includes(runtime.id) &&
       docker.includes(`"${runtime.port}"`) &&
       docker.includes("USER t3") &&
+      docker.includes("COPY node_modules ./node_modules") &&
       /^FROM [^\s]+@sha256:[0-9a-f]{64}$/m.test(docker),
     "Docker identity or pin missing",
   );

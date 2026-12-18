@@ -1,4 +1,4 @@
-import { independentHome } from "@t3tools/shared/distributionHome";
+import { independentHome, checkStateOwner } from "@t3tools/shared/distributionHome";
 import { homeDirectoryName } from "@t3tools/shared/distribution";
 import * as Option from "effect/Option";
 
@@ -32,5 +32,9 @@ export function resolveDesktopStateDir(input: {
 }): string {
   const useDevSubdir =
     input.isDevelopment && Option.isNone(normalizeConfiguredBaseDir(input.t3Home));
-  return independentHome(input.joinPath(input.baseDir, useDevSubdir ? "dev" : "userdata"));
+  const directory = independentHome(
+    input.joinPath(input.baseDir, useDevSubdir ? "dev" : "userdata"),
+  );
+  checkStateOwner(directory, false);
+  return directory;
 }

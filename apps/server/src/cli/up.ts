@@ -1,3 +1,4 @@
+import { brand } from "@t3tools/shared/distribution";
 import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
@@ -260,8 +261,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   ) {
     return yield* new CliError.UserError({
       cause: "service",
-      userMessage:
-        "Background installation is unavailable in this build. Start the verified server with `t3 serve` and run `t3 pair`.",
+      userMessage: `Background installation is unavailable in this build. Start the verified server with \`${brand.command} serve\` and run \`${brand.command} pair\`.`,
     });
   }
   const interactive = !flags.yes && interactiveTerminal();

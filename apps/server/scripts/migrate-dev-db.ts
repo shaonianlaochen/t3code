@@ -5,7 +5,11 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
-import { independentHome, checkStateOwner } from "@t3tools/shared/distributionHome";
+import {
+  independentHome,
+  checkStateOwner,
+  checkDatabaseFiles,
+} from "@t3tools/shared/distributionHome";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -410,6 +414,10 @@ export const dropResumableFamilies = Effect.fn("dropResumableDevDbFamilies")(fun
   ) {
     return yield* new MigrateDevDbSharedHomeError();
   }
+  yield* Effect.try({
+    try: () => checkDatabaseFiles(target),
+    catch: () => new MigrateDevDbSharedHomeError(),
+  });
   // Beside the real file, where a running server keeps its runtime state.
   yield* ensureNotInUse(target);
   return yield* Effect.gen(function* () {
@@ -654,6 +662,8 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     }
   }
 
+  checkDatabaseFiles(snapshotPath);
+  checkStateOwner(stateDir, true);
   yield* fs.makeDirectory(stateDir, { recursive: true });
 
   const wrapPhase =
@@ -705,7 +715,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     );
 
     yield* Console.log(`Compacting into ${databasePath}...`);
-    checkStateOwner(stateDir, true);
+
     // A server may have started during pruning; re-check before replacing its database.
     yield* ensureNotInUse(databasePath);
     yield* removeDatabaseFiles(databasePath);

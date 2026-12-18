@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
 import { runtime } from "@t3tools/shared/distribution";
 import * as NodeOS from "node:os";
 
@@ -849,8 +850,12 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   // Same state directory as the server's deriveServerPaths, so `dev:web` (no server) skips it.
   if (input.mode !== "dev:web") {
     const path = yield* Path.Path;
+    const stateDirectory = env.SLWB_HOME
+      ? path.join(env.SLWB_HOME, "userdata")
+      : path.join(baseDir, "dev");
+    checkStateOwner(stateDirectory, false);
     yield* acquireDevRunnerLock(
-      env.SLWB_HOME ? path.join(env.SLWB_HOME, "userdata") : path.join(baseDir, "dev"),
+      stateDirectory,
       `pid ${String(process.pid)}, ${input.mode}, server port ${String(env.SLWB_PORT)}, web port ${String(env.PORT)}`,
     );
   }

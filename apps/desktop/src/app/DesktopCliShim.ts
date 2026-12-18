@@ -172,7 +172,7 @@ export const install = Effect.gen(function* () {
     const existing = yield* fs.readFileString(shimPath).pipe(
       Effect.catchIf(
         (e) => e.reason._tag === "NotFound",
-        () => Effect.succeed(undefined),
+        () => Effect.undefined,
       ),
       Effect.map(Option.fromUndefinedOr),
     );

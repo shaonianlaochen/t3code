@@ -9,6 +9,7 @@ USER root
 WORKDIR /opt/slwb
 COPY lio LICENSE TRADEMARK.md ./
 COPY client ./client
+COPY node_modules ./node_modules
 COPY resource-monitor ./resource-monitor
 COPY lib ./lib
 RUN test -n "$REVISION" && chmod 0755 lio && mkdir -p /var/lib/slwb && chown t3 /var/lib/slwb

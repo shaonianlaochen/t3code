@@ -218,30 +218,21 @@ export const resolveHostCliHint = (
     ...args,
   ]).pipe(Effect.map(({ command }) => command));
 
-/**
- * `sudo` resets PATH on most distributions, which drops a user-installed Node
- * (nvm, fnm, a tarball) and with it `npx` or a global `t3`, so the command
- * carries PATH through unless Node is on root's PATH too. An absolute launcher
- * needs neither.
- */
+/** Never search root’s PATH for a command that could belong to another install. */
 export const resolveRootCliCommand = Effect.fn("invocation.resolveRootCliCommand")(function* (
   subcommand: string,
   args: ReadonlyArray<string> = [],
 ) {
-  const { command, launcher } = yield* resolveHostCliCommand(subcommand, args);
-  if (launcher) return `sudo ${command}`;
-  const executablePath = yield* HostProcess.ExecutablePath;
-  const systemNode = ROOT_PATH_DIRECTORIES.some((directory) =>
-    executablePath.startsWith(`${directory}/`),
-  );
-  return systemNode ? `sudo ${command}` : `sudo env "PATH=$PATH" ${command}`;
+  const path = yield* Path.Path;
+  const launcher = yield* resolveInstallLauncher;
+  const node = yield* HostProcess.ExecutablePath;
+  const entry = (yield* HostProcess.Arguments)[1];
+  const executable =
+    Option.isSome(launcher) && path.isAbsolute(launcher.value)
+      ? [launcher.value]
+      : entry && path.isAbsolute(node) && !entry.includes("app.asar/")
+        ? [node, path.resolve(entry)]
+        : null;
+  if (!executable) return "# Browser setup requires an absolute launcher from this installation.";
+  return ["sudo", ...executable, ...subcommand.split(" "), ...args].map(shellWord).join(" ");
 });
-
-const ROOT_PATH_DIRECTORIES = [
-  "/usr/local/sbin",
-  "/usr/local/bin",
-  "/usr/sbin",
-  "/usr/bin",
-  "/sbin",
-  "/bin",
-];

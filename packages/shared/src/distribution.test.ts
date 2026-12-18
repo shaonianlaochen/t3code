@@ -39,6 +39,10 @@ it("rejects old profiles, aliases, unowned data, and foreign markers without cha
     checkStateOwner(fresh, true);
     NodeFS.writeFileSync(NodePath.join(fresh, "statev2.sqlite"), "new");
     checkStateOwner(fresh, true);
+    const wal = NodePath.join(fresh, "statev2.sqlite-wal");
+    NodeFS.linkSync(NodePath.join(other, "statev2.sqlite"), wal);
+    expect(() => checkStateOwner(fresh, true)).toThrow(/shared/);
+    NodeFS.unlinkSync(wal);
     NodeFS.writeFileSync(NodePath.join(fresh, ".distribution-id"), "other");
     expect(() => checkStateOwner(fresh, true)).toThrow();
   } finally {

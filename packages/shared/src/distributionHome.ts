@@ -30,9 +30,35 @@ export function independentHome(path: string): string {
   return path;
 }
 
+function checkPrivateFiles(...files: string[]) {
+  for (const file of files) {
+    const info = NodeFS.lstatSync(independentHome(file), { throwIfNoEntry: false });
+    if (info && (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1))
+      throw new Error("Refusing a shared state file.");
+  }
+}
+
+export function checkDatabaseFiles(database: string) {
+  checkPrivateFiles(...["", "-wal", "-shm", "-journal"].map((suffix) => database + suffix));
+}
+
 /** A copied or renamed database is still an existing install. Never adopt it on first run. */
 export function checkStateOwner(directory: string, claim: boolean) {
   const marker = NodePath.join(independentHome(directory), ".distribution-id");
+  checkDatabaseFiles(NodePath.join(directory, "statev2.sqlite"));
+  checkDatabaseFiles(NodePath.join(directory, "server-owner.sqlite"));
+  checkPrivateFiles(
+    marker,
+    ...[
+      "settings.json",
+      "desktop-settings.json",
+      "server-runtime.json",
+      "dev-runner.sqlite",
+      "dev-runner-owner.txt",
+    ].map((name) => NodePath.join(directory, name)),
+  );
+  for (const name of ["logs", "secrets", "attachments"])
+    independentHome(NodePath.join(directory, name));
   const read = () => {
     if (
       NodeFS.lstatSync(marker).isSymbolicLink() ||
@@ -49,6 +75,7 @@ export function checkStateOwner(directory: string, claim: boolean) {
     "statev2.sqlite",
     "state.sqlite",
     "statev2.sqlite-wal",
+    "server-owner.sqlite",
     "server-runtime.lock",
     "secrets",
   ]) {

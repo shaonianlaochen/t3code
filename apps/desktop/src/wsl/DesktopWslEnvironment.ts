@@ -1,3 +1,4 @@
+import { brand } from "@t3tools/shared/distribution";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -287,14 +288,15 @@ export const buildWslRuntimeInstallScript = (
   const readyCheck = [
     "set -eu",
     runtimeParentAssignment(t3Home),
+    'case "$(realpath -m "$runtime_parent")/" in */.t3/*) echo "Refusing legacy WSL data root" >&2; exit 1;; esac',
     `runtime_root="$runtime_parent/${safeRuntimeId}"`,
     `ready_marker="$runtime_root/${WSL_RUNTIME_READY_MARKER}"`,
     "runtime_entry_runs() {",
-    '  [ -x "$1/t3" ] && "$1/t3" --version >/dev/null',
+    `  [ -x "$1/${brand.command}" ] && "$1/${brand.command}" --version >/dev/null`,
     "}",
     // Hash the entry to detect a swapped or partially written executable, even if it still runs.
     "runtime_server_entry_digest() {",
-    `  sha256sum "$1/t3" 2>/dev/null | cut -d ' ' -f 1`,
+    `  sha256sum "$1/${brand.command}" 2>/dev/null | cut -d ' ' -f 1`,
     "}",
     "runtime_is_ready() {",
     '  [ -f "$ready_marker" ] &&',
@@ -357,7 +359,7 @@ export const buildWslRuntimeInstallScript = (
     "trap cleanup_runtime_install EXIT",
     `tar -xzf ${shellQuote(linuxArchivePath)} -C "$runtime_tmp" --strip-components=1`,
     'if ! runtime_entry_runs "$runtime_tmp"; then',
-    "  printf 'WSL runtime archive does not contain a working t3 executable\\n' >&2",
+    "  printf 'WSL runtime archive does not contain a working server executable\\n' >&2",
     "  exit 1",
     "fi",
     'installed_entry_digest=$(runtime_server_entry_digest "$runtime_tmp")',
@@ -387,6 +389,7 @@ export const buildWslRuntimePruneScript = (runtimeId: string, t3Home: string | n
   return [
     "set -eu",
     runtimeParentAssignment(t3Home),
+    'case "$(realpath -m "$runtime_parent")/" in */.t3/*) echo "Refusing legacy WSL data root" >&2; exit 1;; esac',
     `current_runtime="$runtime_parent/${safeRuntimeId}"`,
     '[ -d "$runtime_parent" ] || exit 0',
     // Serialize pruning so backends cannot select and delete different previous caches.

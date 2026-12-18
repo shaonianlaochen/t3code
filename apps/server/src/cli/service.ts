@@ -1,3 +1,4 @@
+import * as CliError from "effect/cli/CliError";
 import { trustedUpdates } from "@t3tools/shared/distribution";
 import * as NodeUtil from "node:util";
 
@@ -231,10 +232,20 @@ function formatServiceStatus(
   ].join("\n");
 }
 
+const requireServiceSupport = trustedUpdates
+  ? Effect.void
+  : Effect.fail(
+      new CliError.UserError({
+        cause: "local distribution",
+        userMessage: "Service management is disabled for local builds.",
+      }),
+    );
+
 const runServiceCommand = Effect.fn("cli.service.run")(function* <A, E, R>(
   flags: { readonly baseDir: Parameters<typeof resolveCliAuthConfig>[0]["baseDir"] },
   run: Effect.Effect<A, E, R>,
 ) {
+  yield* requireServiceSupport;
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel);
   return yield* run.pipe(Effect.provide(Layer.merge(layer(config), ServerConfig.layer(config))));
@@ -404,6 +415,7 @@ const serviceProtectCommand = Command.make("protect", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      yield* requireServiceSupport;
       const unsupported = "Service protection needs Linux with systemd.";
       if ((yield* HostProcess.Platform) !== "linux") return yield* Console.log(unsupported);
       // Before resolving config, which creates T3 directories that root would then own.

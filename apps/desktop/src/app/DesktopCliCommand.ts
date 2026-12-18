@@ -171,7 +171,27 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
+  const windowsCommand = Effect.fn("DesktopCliCommand.windowsCommand")(function* (search: string) {
+    const extensions = (env.PATHEXT ?? env.PathExt ?? ".COM;.EXE;.BAT;.CMD")
+      .toLowerCase()
+      .split(";")
+      .filter((ext) => /^\.[a-z0-9]+$/.test(ext));
+    for (const entry of pathEntries(search, ";")) {
+      const directory = entry
+        .replace(/^"|"$/g, "")
+        .replace(/%([^%]+)%/g, (raw: string, key: string) => env[key] ?? raw);
+      for (const ext of extensions) {
+        const file = path.join(directory, brand.command + ext);
+        if (yield* exists(file)) return Option.some(file);
+      }
+    }
+    return Option.none<string>();
+  });
   const firstOnPath = Effect.gen(function* () {
+    if (windows)
+      return yield* windowsCommand(
+        [env.PATH ?? env.Path ?? "", yield* readUserPath, binDirectory].join(";"),
+      );
     for (const directory of pathEntries(env.PATH, ":")) {
       const candidate = path.join(directory, brand.command);
       if (yield* isExecutableFile(candidate)) return Option.some(candidate);
@@ -180,8 +200,8 @@ export const make = Effect.gen(function* () {
   });
 
   const foreignFirstOnPath = Effect.gen(function* () {
-    if (windows) return Option.none<string>();
     const first = yield* firstOnPath;
+    if (windows) return Option.filter(first, (file) => !sameWindowsPath(file, launcher));
     if (Option.isNone(first) || (yield* runsOurLauncher(first.value))) return Option.none<string>();
     return first;
   });
@@ -252,7 +272,10 @@ export const make = Effect.gen(function* () {
     const shadow = Option.isSome(shadowedBy) ? { shadowedBy: shadowedBy.value } : {};
     const first = yield* firstOnPath;
     const onPath = windows
-      ? Option.isSome(installed)
+      ? Option.isSome(installed) &&
+        Option.isNone(shadowedBy) &&
+        Option.isSome(first) &&
+        sameWindowsPath(first.value, launcher)
       : Option.isSome(first) && (yield* runsOurLauncher(first.value));
     // Only a folder missing from PATH, with no other t3 first: with one, the added folder (last
     // on PATH) would still not run this t3.
@@ -296,6 +319,13 @@ export const make = Effect.gen(function* () {
 
   const install: DesktopCliCommand["Service"]["install"] = Effect.gen(function* () {
     if (!environment.isPackaged) return yield* fail("The CLI needs an installed app.");
+    if (windows) {
+      const conflict = yield* foreignFirstOnPath;
+      if (Option.isSome(conflict))
+        return yield* fail(
+          `Another ${brand.command} at ${conflict.value} runs first. PATH was left unchanged.`,
+        );
+    }
     yield* ensureLauncher;
     if (windows) {
       // PATH would split the folder at the `;`, leaving two wrong entries behind.

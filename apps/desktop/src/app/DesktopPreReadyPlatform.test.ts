@@ -50,6 +50,10 @@ vi.mock("electron", () => ({
 
 vi.mock("node:fs", () => ({
   realpathSync: { native: (path: string) => path },
+  lstatSync: (path: string, options?: { throwIfNoEntry: boolean }) => {
+    if (options?.throwIfNoEntry === false) return undefined;
+    throw Object.assign(new Error(path), { code: "ENOENT" });
+  },
   readFileSync: readFileSyncMock,
   mkdirSync: mkdirSyncMock,
   writeFileSync: writeFileSyncMock,

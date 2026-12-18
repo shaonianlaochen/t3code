@@ -93,7 +93,7 @@ const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const contentRoot = path.join(input.root, "content");
   const members = [
-    `${input.stem}/t3`,
+    `${input.stem}/lio`,
     `${input.stem}/client/index.html`,
     `${input.stem}/node_modules/node-pty/package.json`,
     `${input.stem}/node_modules/node-pty/build/Release/pty.node`,
@@ -205,7 +205,14 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
           });
     const archivePath = path.join(resourcesDir, WSL_RUNTIME_ARCHIVE_NAME);
     const hashPath = path.join(resourcesDir, WSL_RUNTIME_ARCHIVE_HASH_NAME);
-    yield* stageWslRuntimeArchive({ sourceArchivePath, archivePath, hashPath });
+    yield* stageWslRuntimeArchive({
+      expectedSha256: NodeCrypto.createHash("sha256")
+        .update(yield* fs.readFile(sourceArchivePath))
+        .digest("hex"),
+      sourceArchivePath,
+      archivePath,
+      hashPath,
+    });
     if (input.wslRuntime === "bad-digest") {
       yield* fs.writeFileString(hashPath, `${"0".repeat(64)}\n`);
     }
@@ -1833,8 +1840,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
 
   it("parses Windows bsdtar member listings with CRLF line endings", () => {
     assert.deepStrictEqual(
-      parseWslRuntimeArchiveMembers("./t3-1.2.3-linux-x64/t3\r\nt3-1.2.3-linux-x64/client/\r\n"),
-      ["t3-1.2.3-linux-x64/t3", "t3-1.2.3-linux-x64/client"],
+      parseWslRuntimeArchiveMembers("./lio-1.2.3-linux-x64/lio\r\nlio-1.2.3-linux-x64/client/\r\n"),
+      ["lio-1.2.3-linux-x64/lio", "lio-1.2.3-linux-x64/client"],
     );
   });
 
@@ -1846,19 +1853,34 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-wsl-runtime-stage-" });
         const sourceArchivePath = yield* makeLinuxCliArchiveFixture({
           root,
-          stem: "t3-1.2.3-linux-x64",
+          stem: "lio-1.2.3-linux-x64",
         });
         const stageAppDir = path.join(root, "app");
         const archivePath = path.join(stageAppDir, WSL_RUNTIME_ARCHIVE_EXTRA_RESOURCE.from);
         const hashPath = path.join(stageAppDir, WSL_RUNTIME_ARCHIVE_HASH_EXTRA_RESOURCE.from);
 
-        yield* stageWslRuntimeArchive({ sourceArchivePath, archivePath, hashPath });
+        yield* stageWslRuntimeArchive({
+          expectedSha256: NodeCrypto.createHash("sha256")
+            .update(yield* fs.readFile(sourceArchivePath))
+            .digest("hex"),
+          sourceArchivePath,
+          archivePath,
+          hashPath,
+        });
 
         const [source, staged] = yield* Effect.all([
           fs.readFile(sourceArchivePath),
           fs.readFile(archivePath),
         ]);
         assert.deepStrictEqual(staged, source);
+        const invalid = yield* stageWslRuntimeArchive({
+          expectedSha256: "0".repeat(64),
+          sourceArchivePath,
+          archivePath,
+          hashPath,
+        }).pipe(Effect.flip);
+        assert.include(invalid.message, "digest");
+        assert.isFalse(yield* fs.exists(archivePath));
         const hash = yield* fs.readFileString(hashPath);
         assert.equal(hash, `${NodeCrypto.createHash("sha256").update(source).digest("hex")}\n`);
       }),
