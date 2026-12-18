@@ -81,7 +81,7 @@ export function checkStateOwner(directory: string, claim: boolean) {
       "dev-runner-owner.txt",
     ].map((name) => NodePath.join(directory, name)),
   );
-  for (const name of ["logs", "secrets", "attachments"])
+  for (const name of ["logs", "secrets", "attachments", "themes", "triage"])
     independentHome(NodePath.join(directory, name));
   const read = () => {
     if (

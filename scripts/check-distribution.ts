@@ -46,6 +46,10 @@ export function checkDistribution() {
       !capture.includes("com.t3tools.T3Code"),
     "The GNOME extension must only accept this installation's desktop IDs",
   );
+  requireCondition(
+    !read("apps/server/scripts/cli.ts").includes('"publish"'),
+    "Unexpected npm publication command",
+  );
   const docker = read("distribution/Dockerfile");
   const compose = read("distribution/compose.yaml");
   requireCondition(
@@ -86,6 +90,11 @@ export function checkDistribution() {
 
 export function checkWebArtifact(directory: string) {
   const file = (name: string) => NodePath.join(directory, name);
+  for (const name of ["LICENSE", "TRADEMARK.md"])
+    requireCondition(
+      NodeFS.readFileSync(file(name), "utf8") === read(name),
+      "Missing upstream notice " + name,
+    );
   const html = NodeFS.readFileSync(file("index.html"), "utf8");
   const manifest = JSON.parse(NodeFS.readFileSync(file("manifest.webmanifest"), "utf8"));
   requireCondition(

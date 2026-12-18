@@ -1,3 +1,5 @@
+import * as CliError from "effect/cli/CliError";
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
@@ -185,6 +187,10 @@ export const triageCommand = Command.make("triage", {
       const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(envHome));
       const paths = yield* ServerConfig.deriveServerPaths(baseDir, undefined, {});
 
+      yield* Effect.try({
+        try: () => checkStateOwner(paths.stateDir, true),
+        catch: (cause) => new CliError.UserError({ cause, userMessage: String(cause) }),
+      });
       const session = yield* writeTriageSession({
         baseDir,
         paths,

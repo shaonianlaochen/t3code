@@ -1,3 +1,4 @@
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
 // @effect-diagnostics nodeBuiltinImport:off - CLI integration exercises the filesystem boundary.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -60,11 +61,27 @@ const readSettings = (baseDir: string): Record<string, unknown> => {
 };
 
 const writeSettings = (baseDir: string, settings: Record<string, unknown>) => {
-  NodeFS.mkdirSync(NodePath.dirname(settingsPathFor(baseDir)), { recursive: true });
+  checkStateOwner(NodePath.dirname(settingsPathFor(baseDir)), true);
   NodeFS.writeFileSync(settingsPathFor(baseDir), `${JSON.stringify(settings, null, 2)}\n`);
 };
 
 describe("t3 theme", () => {
+  it.effect("never adopts a copied profile through offline theme commands", () =>
+    Effect.gen(function* () {
+      const baseDir = makeBaseDir();
+      const settings = settingsPathFor(baseDir);
+      const stateDir = NodePath.dirname(settings);
+      NodeFS.mkdirSync(stateDir);
+      const sentinel = '{"defaultTheme":"ocean"}';
+      NodeFS.writeFileSync(settings, sentinel);
+      NodeFS.writeFileSync(NodePath.join(stateDir, "statev2.sqlite"), "old");
+      for (const args of [["set", "ocean"], ["clear"], ["show"]]) {
+        yield* runCli(["theme", ...args, "--base-dir", baseDir]).pipe(Effect.flip);
+        assert.equal(NodeFS.readFileSync(settings, "utf8"), sentinel);
+        assert.deepEqual(NodeFS.readdirSync(stateDir).sort(), ["settings.json", "statev2.sqlite"]);
+      }
+    }),
+  );
   it.effect("preserves settings it does not recognise", () =>
     Effect.gen(function* () {
       const baseDir = makeBaseDir();

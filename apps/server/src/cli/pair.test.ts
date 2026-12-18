@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
 import { AuthStandardClientScopes, ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -474,6 +475,33 @@ describe("t3 pair", () => {
         ]);
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "refuses an implicit worktree alias before probing or enabling Serve",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const worktree = NodePath.join(home, "checkout");
+        const live = NodePath.join(home, ".slwb", "userdata");
+        NodeFS.mkdirSync(live, { recursive: true });
+        NodeFS.mkdirSync(NodePath.join(worktree, ".slwb"), { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(worktree, ".git"),
+          `gitdir: ${NodePath.join(home, "repo", ".git", "worktrees", "checkout")}\n`,
+        );
+        NodeFS.symlinkSync(live, NodePath.join(worktree, ".slwb", "userdata"));
+        const error = yield* provideCliTestLayers(
+          runCli(["pair", "--tailscale"]).pipe(
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.provideService(HostProcess.WorkingDirectory, worktree),
+            Effect.flip,
+          ),
+        );
+        assert.include(String(error), "worktree alias");
+        assert.deepEqual(NodeFS.readdirSync(live), []);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   // regression: #15492 an older CLI minted into a V1 database the protocol 2

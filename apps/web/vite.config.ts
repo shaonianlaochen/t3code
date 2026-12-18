@@ -1,3 +1,4 @@
+import * as NodeFS from "node:fs";
 import { brand, runtime } from "@t3tools/shared/distribution";
 import * as NodeURL from "node:url";
 import * as NodeZlib from "node:zlib";
@@ -278,6 +279,13 @@ function bootstrapTitlePlugin(): Plugin {
       development = !config.isProduction;
     },
     generateBundle() {
+      for (const fileName of ["LICENSE", "TRADEMARK.md"]) {
+        this.emitFile({
+          type: "asset",
+          fileName,
+          source: NodeFS.readFileSync(new URL("../../" + fileName, import.meta.url), "utf8"),
+        });
+      }
       this.emitFile({
         type: "asset",
         fileName: "manifest.webmanifest",

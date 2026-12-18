@@ -1,5 +1,7 @@
-import { brand } from "@t3tools/shared/distribution";
-import { checkStateOwner } from "@t3tools/shared/distributionHome";
+import * as CliError from "effect/cli/CliError";
+import * as Path from "effect/Path";
+import { brand, homeDirectoryName } from "@t3tools/shared/distribution";
+import { checkStateOwner, sharesLiveState } from "@t3tools/shared/distributionHome";
 import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   type AuthEnvironmentScope,
@@ -305,6 +307,16 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
         variant === "dev" ? DEV_VARIANT_PLACEHOLDER_URL : undefined,
         {},
       );
+      const path = yield* Path.Path;
+      const sharedHome = path.join(yield* HostProcess.HomeDirectory, homeDirectoryName);
+      yield* Effect.try({
+        try: () => {
+          if (inLinkedWorktree && sharesLiveState(derivedPaths.stateDir, sharedHome))
+            throw new Error("Refusing to pair the installed profile through a worktree alias.");
+          checkStateOwner(derivedPaths.stateDir, false);
+        },
+        catch: (cause) => new CliError.UserError({ cause, userMessage: String(cause) }),
+      });
       const statePath = derivedPaths.serverRuntimeStatePath;
       checkedStatePaths.push(statePath);
       const state = yield* readPersistedServerRuntimeState(statePath);
@@ -568,6 +580,7 @@ export const pairCommand = Command.make("pair", {
         });
       }
 
+      const config = yield* makePairServerConfig({ target, logLevel });
       const notes: Array<string> = [];
       let pairingBaseUrl: string;
       if (flags.tailscale) {
@@ -607,7 +620,6 @@ export const pairCommand = Command.make("pair", {
         }
       }
 
-      const config = yield* makePairServerConfig({ target, logLevel });
       checkStateOwner(config.stateDir, true);
       const issued = yield* mintPairingLink({
         config,

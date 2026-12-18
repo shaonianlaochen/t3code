@@ -11,6 +11,8 @@ it("keeps the local channel offline and refuses mixed Web artifacts", () => {
   try {
     const write = (name: string, body: string) =>
       NodeFS.writeFileSync(NodePath.join(dir, name), body);
+    for (const name of ["LICENSE", "TRADEMARK.md"])
+      write(name, NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", name), "utf8"));
     write("index.html", "<title>Lio</title>");
     write("manifest.webmanifest", JSON.stringify({ id: "/slwb", name: "Lio", icons: [] }));
     checkWebArtifact(dir);

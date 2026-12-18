@@ -2899,7 +2899,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const repoRoot = yield* RepoRoot;
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
-      icon: "icon.icns",
+      ...(release.assetsApproved && { icon: "icon.icns" }),
       category: "public.app-category.developer-tools",
       extendInfo: {
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
@@ -2982,10 +2982,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.linux = {
       target: target === "AppImage" ? [target, "deb"] : [target],
       executableName: runtime.namespace,
-      icon: "icons",
+      ...(release.assetsApproved && { icon: "icons" }),
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: "T3 Tools <hello@t3.codes>",
+      maintainer: "shaonianlaochen <shaonianlaochen@users.noreply.github.com>",
       protocols: [
         {
           name: brand.name,
@@ -3851,9 +3851,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     });
   }
 
-  const webAssetBrand = resolveDesktopWebAssetBrand(appVersion);
-  yield* applyWebBrandAssets(webAssetBrand, "apps/server/dist/client");
-  yield* Effect.log(`[desktop-artifact] Applied ${webAssetBrand} web client branding.`);
+  if (release.assetsApproved) {
+    const webAssetBrand = resolveDesktopWebAssetBrand(appVersion);
+    yield* applyWebBrandAssets(webAssetBrand, "apps/server/dist/client");
+    yield* Effect.log(`[desktop-artifact] Applied ${webAssetBrand} web client branding.`);
+  }
   yield* validateBundledClientAssets(path.dirname(bundledClientEntry));
 
   yield* fs.makeDirectory(path.join(stageAppDir, "apps/desktop"), { recursive: true });
