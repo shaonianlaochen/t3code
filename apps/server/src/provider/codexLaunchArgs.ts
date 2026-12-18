@@ -84,6 +84,13 @@ const omitFeatureEnables = (args: ReadonlyArray<string>, features: ReadonlySet<s
     return !(args[index - 1] === "--enable" && features.has(arg));
   });
 
+// Probe reads have no reason to synchronize plugin marketplaces.
+export const withoutPluginSync = (args: ReadonlyArray<string>) => [
+  ...omitFeatureEnables(args, new Set(["plugins"])),
+  "--config",
+  "features.plugins=false",
+];
+
 export const codexExecLaunchArgs = (launchArgs?: string) =>
   omitFeatureEnables(filterLaunchArgs(launchArgs, EXEC_FILTER), EXEC_DISABLED_FEATURES);
 

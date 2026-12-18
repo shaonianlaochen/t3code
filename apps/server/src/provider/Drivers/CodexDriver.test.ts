@@ -916,7 +916,11 @@ it.layer(layerTest)("CodexDriver", (it) => {
         displayName: "Codex auth watch",
         enabled: true,
         environment: [],
-        config: { ...CodexDriver.defaultConfig(), homePath: codexHome },
+        config: {
+          ...CodexDriver.defaultConfig(),
+          homePath: codexHome,
+          launchArgs: "--enable plugins",
+        },
       }).pipe(
         // OS watchers can miss events written right after they start, so the test supplies them.
         Effect.provideService(FileSystem.FileSystem, {
@@ -930,7 +934,12 @@ it.layer(layerTest)("CodexDriver", (it) => {
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make((command) =>
             (ChildProcess.isStandardCommand(command) && command.args.includes("app-server")
-              ? Queue.offer(probes, command.args.includes("features.plugins=false"))
+              ? Queue.offer(
+                  probes,
+                  command.args.includes("features.plugins=false") &&
+                    !command.args.includes("plugins") &&
+                    !command.args.includes("--enable=plugins"),
+                )
               : Effect.void
             ).pipe(
               Effect.andThen(

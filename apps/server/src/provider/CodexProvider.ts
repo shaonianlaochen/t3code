@@ -44,6 +44,7 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   codexAppServerArgs,
   codexUsesStrictConfig,
+  withoutPluginSync,
   resolveCodexLaunchArgs,
 } from "./codexLaunchArgs.ts";
 import {
@@ -645,6 +646,7 @@ const codexProcessEnvironment = Effect.fn("codexProcessEnvironment")(function* (
 });
 
 export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(function* (input: {
+  readonly skipPluginSync?: boolean;
   readonly binaryPath: string;
   readonly homePath?: string | undefined;
   readonly launchArgs?: string | undefined;
@@ -653,9 +655,10 @@ export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(fu
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const environment = yield* codexProcessEnvironment(input);
+  const args = yield* resolveCodexAppServerArgs(input);
   const spawnCommand = yield* resolveSpawnCommand(
     input.binaryPath,
-    yield* resolveCodexAppServerArgs(input),
+    input.skipPluginSync ? withoutPluginSync(args) : args,
     { env: environment, extendEnv: true },
   );
   const child = yield* spawner
@@ -732,10 +735,6 @@ const readCodexRateLimits = (
     ),
   );
 
-// Status and quota reads do not need marketplace sync. Keep user sessions and skill discovery unchanged.
-const probeLaunchArgs = (args: string) =>
-  T3_CONNECT_INCLUDED ? args : `${args} --config features.plugins=false`;
-
 const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(function* (input: {
   readonly probeTimeoutMs: number;
   readonly binaryPath: string;
@@ -761,7 +760,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
   );
   const opened = yield* withCodexAppServerClient({
     ...input,
-    launchArgs: probeLaunchArgs(input.launchArgs ?? ""),
+    skipPluginSync: !T3_CONNECT_INCLUDED,
   }).pipe(Scope.provide(processScope));
   pid = opened.pid;
   const { client, initialize } = opened;
@@ -913,6 +912,7 @@ const CODEX_SKILLS_HELPER_IDLE_TTL = "30 seconds";
 export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(function* () {
   const helpers = yield* RcMap.make({
     lookup: (launch: {
+      readonly skipPluginSync: boolean;
       readonly binaryPath: string;
       readonly homePath?: string | undefined;
       readonly launchArgs?: string | undefined;
@@ -930,6 +930,7 @@ export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(fu
   });
   const withClient = Effect.fn("CodexAppServerHelper.withClient")(function* <A, E>(
     input: {
+      readonly skipPluginSync?: boolean;
       readonly binaryPath: string;
       readonly homePath?: string | undefined;
       readonly launchArgs?: string | undefined;
@@ -941,14 +942,15 @@ export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(fu
     ) => Effect.Effect<A, E>,
   ) {
     const launch = {
+      skipPluginSync: input.skipPluginSync ?? false,
       binaryPath: input.binaryPath,
       ...(input.homePath !== undefined ? { homePath: input.homePath } : {}),
       ...(input.launchArgs !== undefined ? { launchArgs: input.launchArgs } : {}),
       environment: providerProbeEnvironment(input.environment ?? process.env),
     };
-    // Retire helpers for a previous binary, home, credentials, or launch options.
+    // Skill discovery and quota reads can coexist. A changed home, credential or launch option retires both.
     const stale = Array.from(yield* RcMap.keys(helpers)).filter(
-      (key) => !Equal.equals(key, launch),
+      (key) => !Equal.equals(key, { ...launch, skipPluginSync: key.skipPluginSync }),
     );
     yield* Effect.forEach(stale, (key) => RcMap.invalidate(helpers, key), { discard: true });
     return yield* RcMap.get(helpers, launch).pipe(
@@ -1000,9 +1002,8 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
   const launch = {
     binaryPath: input.codexSettings.binaryPath,
     homePath: input.codexSettings.homePath,
-    launchArgs: probeLaunchArgs(
-      resolveCodexLaunchArgs(input.codexSettings.launchArgs, resolvedEnvironment),
-    ),
+    skipPluginSync: !T3_CONNECT_INCLUDED,
+    launchArgs: resolveCodexLaunchArgs(input.codexSettings.launchArgs, resolvedEnvironment),
     environment: resolvedEnvironment,
   };
   return yield* input.helper
