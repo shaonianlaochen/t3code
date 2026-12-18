@@ -53,6 +53,15 @@ const Settings = Schema.Struct({
 );
 export type Settings = typeof Settings.Type;
 
+// The Pi evaluation supplies a responder directly. It cannot select a provider through TOML.
+export type ConversationSettings =
+  | Settings
+  | {
+      chat: { provider: "pi"; model: string; effort: "off"; history_turns?: number };
+      personas: Settings["personas"];
+      memory: { share_with_model: boolean; analyze_with_model: boolean };
+    };
+
 const decode = Schema.decodeUnknownEffect(Settings, { onExcessProperty: "error" });
 export const settingsFromToml = (source: string) =>
   Effect.try({ try: () => parse(source), catch: () => "invalid_toml" as const }).pipe(

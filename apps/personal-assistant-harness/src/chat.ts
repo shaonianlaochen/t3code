@@ -6,7 +6,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as SqlClient from "effect/sql/SqlClient";
-import { Failure, Persona, type Settings } from "./config.ts";
+import { Failure, Persona, type ConversationSettings } from "./config.ts";
 import { Usage, type Message, type Result } from "./responses.ts";
 
 const personaJson = Schema.fromJsonString(Persona);
@@ -35,7 +35,7 @@ const conflict = (detail: string) => new Failure({ status: 409, detail });
 
 export const makeChat = Effect.fn("Chat.make")(function* (
   sql: SqlClient.SqlClient,
-  settings: Settings,
+  settings: ConversationSettings,
   respond: (persona: Persona, input: readonly Message[], seq: number) => Effect.Effect<Result>,
   memory: Memory,
 ) {

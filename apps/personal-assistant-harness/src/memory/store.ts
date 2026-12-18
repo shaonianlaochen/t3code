@@ -1,5 +1,5 @@
 import * as Semaphore from "effect/Semaphore";
-import type { Settings } from "../config.ts";
+import type { ConversationSettings } from "../config.ts";
 import type { Result } from "../responses.ts";
 import { validateAnalysis } from "./semantic.ts";
 import * as Schema from "effect/Schema";
@@ -39,7 +39,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
   sql: SqlClient.SqlClient,
   directory: string,
   analyze: ((seq: number, user: string, assistant: string) => Effect.Effect<Result>) | undefined,
-  { chat, personas }: Settings,
+  { chat, personas }: ConversationSettings,
 ) {
   const lexicon = yield* loadLexicon;
   const index = makeIndex(sql, lexicon);
