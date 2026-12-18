@@ -7,6 +7,7 @@ import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
+import * as WorktreeInspector from "./workspace/WorktreeInspector.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
@@ -743,6 +744,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   T3_CONNECT_INCLUDED ? HeldHooksWaker.layer : Layer.empty,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
+  WorktreeInspector.layer,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),

@@ -1,3 +1,4 @@
+import { WorktreeInventorySection } from "./WorktreeInventorySection";
 import type {
   StorageCleanupReport,
   StorageCleanupSettings,
@@ -926,6 +927,7 @@ export function StorageCleanupSections() {
   // Machines report their databases after the page renders, so the notice goes last to push nothing down.
   return (
     <>
+      <WorktreeInventorySection />
       <SettingsSection id="storage-artifacts" title={gt("Artifacts and logs")}>
         <AnimatedHeight>
           <SettingsRow

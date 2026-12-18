@@ -254,6 +254,13 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
 
 export const SETTINGS_SEARCH_ITEMS = [
   {
+    id: "worktree-inventory",
+    title: msg("Worktree usage"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [msg("Inspect worktrees")],
+  },
+  {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
     title: msg("Keep worktrees with local changes"),

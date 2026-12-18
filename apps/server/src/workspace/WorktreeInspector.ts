@@ -1,0 +1,239 @@
+import {
+  ThreadId,
+  VcsRepositoryDetectionError,
+  type ReviewDiffPreviewError,
+  type WorktreeInventory,
+  type WorktreeInventoryInput,
+  type WorktreeSpace,
+} from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { isNetworkPath } from "@t3tools/shared/path";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { makeDiskReader } from "../resourceTelemetry/HostResources.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { isFilesystemRoot } from "../worktreesDirectory.ts";
+import { isWithinRoot } from "./KnownWorkspaces.ts";
+import { measureWorktreeSpace } from "./worktreeSpace.ts";
+
+export function parseInventory(stdout: string) {
+  return stdout.split("\0\0").flatMap((record, index) => {
+    const fields = record.split("\0");
+    const read = (key: string) =>
+      fields.find((field) => field.startsWith(key + " "))?.slice(key.length + 1);
+    const has = (key: string) => fields.includes(key) || read(key) !== undefined;
+    const path = read("worktree");
+    if (!path || has("bare")) return [];
+    return [
+      {
+        path,
+        main: index === 0,
+        head: read("HEAD") ?? "",
+        branch: read("branch")?.replace(/^refs\/heads\//, "") ?? null,
+        locked: has("locked"),
+        prunable: has("prunable"),
+      },
+    ];
+  });
+}
+
+export class WorktreeInspector extends Context.Service<
+  WorktreeInspector,
+  {
+    readonly inspect: (
+      input: WorktreeInventoryInput,
+      canReadTerminals: boolean,
+    ) => Effect.Effect<WorktreeInventory, ReviewDiffPreviewError>;
+  }
+>()("t3/workspace/WorktreeInspector") {}
+
+const make = Effect.gen(function* () {
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const git = yield* GitVcsDriver.GitVcsDriver;
+  const terminals = yield* TerminalManager.TerminalManager;
+  const sql = yield* SqlClient.SqlClient;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const scan = yield* Semaphore.make(1);
+  const readDisk = makeDiskReader();
+  const operation = "WorktreeInspector.inspect";
+  const failure = (detail: string) =>
+    new VcsRepositoryDetectionError({ operation, cwd: "", detail });
+  const unavailable = () => failure("Worktree inventory unavailable. Refresh the project.");
+  const same = (a: string, b: string) => path.relative(a, b) === "";
+  const run = (cwd: string, args: readonly string[], stdin?: string) =>
+    git
+      .execute({
+        operation,
+        cwd,
+        args,
+        maxOutputBytes: 512 * 1024,
+        timeoutMs: 5000,
+        env: { GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" },
+        ...(stdin === undefined ? {} : { stdin, allowNonZeroExit: true }),
+      })
+      .pipe(
+        Effect.flatMap((result) =>
+          result.stdoutTruncated || result.exitCode > (stdin === undefined ? 0 : 1)
+            ? Effect.fail(unavailable())
+            : Effect.succeed(result.stdout),
+        ),
+      );
+  const readBindings = (projectId: string) =>
+    sql<{
+      id: string;
+      title: string;
+      root: string | null;
+      scheduled: number;
+      active: number;
+      archived: number;
+    }>`
+    SELECT t.thread_id AS id, substr(t.title,1,160) AS title,
+           json_extract(t.payload_json,'$.worktreePath') AS root, t.archived_at IS NOT NULL AS archived,
+           EXISTS (SELECT 1 FROM scheduled_tasks s WHERE s.thread_id=t.thread_id AND s.enabled=1) AS scheduled,
+           EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r WHERE r.thread_id=t.thread_id
+             AND r.status IN ('preparing','starting','running','waiting','queued')) AS active
+    FROM orchestration_v2_projection_threads t
+    WHERE t.project_id=${projectId} AND t.deleted_at IS NULL
+    ORDER BY t.archived_at IS NOT NULL, t.updated_at DESC LIMIT 501
+  `.pipe(NodeSqliteClient.readOnly, Effect.mapError(unavailable));
+
+  const inspect: WorktreeInspector["Service"]["inspect"] = Effect.fn("WorktreeInspector.inspect")(
+    function* (input, canReadTerminals) {
+      const project = Option.getOrNull(
+        yield* projects.getShell(input.projectId).pipe(Effect.mapError(unavailable)),
+      );
+      if (!project) return yield* unavailable();
+      const cwd = input.repository ?? project.workspaceRoot;
+      if (
+        cwd !== project.workspaceRoot &&
+        !project.trackedFolders?.some((folder) => folder.path === cwd)
+      )
+        return yield* unavailable();
+      if (!path.isAbsolute(cwd) || isNetworkPath(cwd)) return yield* unavailable();
+      const root = yield* fs.realPath(cwd).pipe(Effect.mapError(unavailable));
+      if (isFilesystemRoot(root, path)) return yield* unavailable();
+      const registrations = parseInventory(
+        yield* run(root, ["worktree", "list", "--porcelain", "-z"]),
+      );
+      const bindings = yield* readBindings(project.id);
+      const truncated = registrations.length > 100 || bindings.length > 500;
+      const open = canReadTerminals ? yield* terminals.listMetadata : [];
+      const trees = yield* Effect.forEach(
+        registrations.slice(0, 100),
+        (tree) =>
+          Effect.gen(function* () {
+            const local =
+              path.isAbsolute(tree.path) &&
+              !isNetworkPath(tree.path) &&
+              !isFilesystemRoot(tree.path, path);
+            const actual =
+              local && !tree.prunable
+                ? yield* fs.realPath(tree.path).pipe(Effect.orElseSucceed(() => null))
+                : null;
+            const accessible = actual !== null && same(actual, tree.path);
+            const terminal = canReadTerminals
+              ? open.some(
+                  (term) =>
+                    (term.status === "starting" || term.status === "running") &&
+                    (isWithinRoot(path, term.cwd, tree.path) ||
+                      (term.worktreePath != null && same(tree.path, term.worktreePath))),
+                )
+              : null;
+            const threads = bindings
+              .slice(0, 500)
+              .filter((row) => same(row.root ?? project.workspaceRoot, tree.path))
+              .map((row) => ({
+                id: ThreadId.make(row.id),
+                title: row.title || row.id,
+                archived: !!row.archived,
+                active: !!row.active,
+                scheduled: !!row.scheduled,
+              }));
+            return { ...tree, accessible, threads, terminal };
+          }),
+        { concurrency: 4 },
+      );
+      const target = input.measure;
+      const tree = target && trees.find((t) => t.path === target.path && t.head === target.head);
+      if (target && (!tree?.accessible || (target.common && !tree.main)))
+        return yield* unavailable();
+      const disk = yield* readDisk(tree?.path ?? root);
+      let space: WorktreeSpace | null = null;
+      if (tree && target) {
+        const identity = (dir: string) =>
+          run(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).pipe(
+            Effect.map((value) => value.replace(/\n$/, "")),
+          );
+        const common = yield* identity(root);
+        const checkout = (yield* run(tree.path, ["rev-parse", "--show-toplevel"])).replace(
+          /\n$/,
+          "",
+        );
+        if (!same(tree.path, checkout) || !same(yield* identity(tree.path), common))
+          return yield* unavailable();
+        const directory = target.common ? path.join(tree.path, ".git", "objects") : tree.path;
+        if (target.common && !same(common, path.dirname(directory))) return yield* unavailable();
+        const real = yield* fs.realPath(directory).pipe(Effect.mapError(unavailable));
+        if (!same(real, directory)) return yield* unavailable();
+        const { candidates, ...sizes } = yield* measureWorktreeSpace(real, target.common).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError(unavailable),
+        );
+        // Only count ignored Vite output on a filesystem with known block accounting.
+        let cache: number | null = null;
+        if (
+          !target.common &&
+          !tree.locked &&
+          tree.terminal === false &&
+          !truncated &&
+          tree.threads.length > 0 &&
+          !tree.threads.some((t) => t.active || t.scheduled) &&
+          !sizes.incomplete &&
+          sizes.allocated !== null &&
+          disk?.type === 0xef53
+        ) {
+          const ignored =
+            candidates.size === 0
+              ? ""
+              : yield* run(
+                  tree.path,
+                  ["check-ignore", "-z", "--stdin"],
+                  [...candidates.keys()].join("\0") + "\0",
+                );
+          cache = ignored
+            .split("\0")
+            .reduce((total, name) => total + (candidates.get(name) ?? 0), 0);
+        }
+        space = { ...sizes, cache };
+      }
+      return {
+        trees,
+        truncated,
+        space,
+        measuredAt: DateTime.formatIso(yield* DateTime.now),
+        volume: disk && { capacity: disk.total, available: disk.free, freeFiles: disk.freeFiles },
+      };
+    },
+  );
+  return WorktreeInspector.of({
+    inspect: Effect.fn("WorktreeInspector.query")(
+      (input: WorktreeInventoryInput, terminalsAllowed: boolean) =>
+        input.measure
+          ? scan.withPermits(1)(inspect(input, terminalsAllowed))
+          : inspect(input, terminalsAllowed),
+    ),
+  });
+});
+
+export const layer = Layer.effect(WorktreeInspector, make);

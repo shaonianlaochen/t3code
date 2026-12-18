@@ -1,3 +1,4 @@
+import { WorktreeInventorySection } from "./WorktreeInventorySection";
 import { sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
@@ -83,6 +84,13 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
+      {selectedThread?.projectId && (
+        <WorktreeInventorySection
+          key={JSON.stringify([selectedThread.environmentId, selectedThread.projectId])}
+          environmentId={selectedThread.environmentId}
+          projectId={selectedThread.projectId}
+        />
+      )}
       <FormSection title={gt("New branch")}>
         <FormField
           value={newBranchName}

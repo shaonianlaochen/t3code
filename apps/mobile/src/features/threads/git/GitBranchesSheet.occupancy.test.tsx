@@ -8,6 +8,7 @@ const checkout = vi.hoisted(() => ({
   branches: [] as Array<{ name: string; worktreePath: string | null }>,
 }));
 
+vi.mock("./WorktreeInventorySection", () => ({ WorktreeInventorySection: () => null }));
 vi.mock("@react-navigation/native", () => ({
   useFocusEffect: () => {},
   useNavigation: () => ({}),

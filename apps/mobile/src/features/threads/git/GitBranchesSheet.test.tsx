@@ -10,6 +10,8 @@ type InputProps = {
 type ActionProps = { label: string; disabled: boolean; onPress: () => void };
 const state = vi.hoisted(() => ({
   refName: null as string | null,
+  measurements: 0,
+  opened: vi.fn(),
   branch: null as string | null,
   inputs: new Map<string, InputProps>(),
   actions: new Map<string, ActionProps>(),
@@ -47,14 +49,50 @@ vi.mock("../../../components/ui/ListChoiceRow", () => ({
     return null;
   },
 }));
-vi.mock("../../../state/query", () => ({
-  useEnvironmentQuery: () => ({
-    data: state.refName === null ? undefined : { refName: state.refName },
+vi.mock("react-native", () => ({ View: ({ children }: { children: ReactNode }) => children }));
+vi.mock("../../../components/ui/AppText", () => ({
+  AppText: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("../../../state/entities", () => ({
+  useEnvironmentServerConfig: () => ({
+    environment: { capabilities: { worktreeInventory: true } },
   }),
+}));
+vi.mock("../../../state/session", () => ({ useEnvironmentScope: () => true }));
+vi.mock("../thread-inspector-navigation", () => ({ useReturnToThread: () => state.opened }));
+vi.mock("../../../state/review", () => ({
+  reviewEnvironment: {
+    worktrees: ({ input }: { input: { measure?: unknown } }) => {
+      if (input.measure) state.measurements++;
+      return "inventory";
+    },
+  },
+}));
+vi.mock("../../../state/query", () => ({
+  useEnvironmentQuery: (atom: unknown) =>
+    atom === null
+      ? { data: null }
+      : atom === "inventory"
+        ? {
+            data: {
+              trees: [
+                {
+                  branch: "feature/usage",
+                  head: "head",
+                  path: "/other",
+                  accessible: true,
+                  threads: [{ title: "Task A", id: "task" }],
+                },
+              ],
+            },
+          }
+        : {
+            data: state.refName === null ? undefined : { refName: state.refName },
+          },
 }));
 vi.mock("../../../state/use-thread-selection", () => ({
   useThreadSelection: () => ({
-    selectedThread: { environmentId: "environment", branch: state.branch },
+    selectedThread: { environmentId: "environment", projectId: "repo", branch: state.branch },
   }),
 }));
 vi.mock("../../../state/use-selected-thread-worktree", () => ({
@@ -83,7 +121,7 @@ vi.mock("../../../state/use-selected-thread-git-actions", () => ({
     },
   }),
 }));
-vi.mock("../../../state/vcs", () => ({ vcsEnvironment: { branch: () => null } }));
+vi.mock("../../../state/vcs", () => ({ vcsEnvironment: { branch: () => "branch" } }));
 vi.mock("./gitSheetComponents", () => ({
   SheetActionButton: (props: ActionProps) => {
     state.actions.set(props.label, props);
@@ -173,3 +211,15 @@ it.each(["Create worktree", "Create & checkout", "release/stable"])(
     expect(state.goBackCalls).toBe(0);
   },
 );
+
+it("reads worktree details only on demand and opens the linked task in its environment", () => {
+  using screen = setup();
+  screen.press("Inspect worktrees");
+  screen.press("feature/usage");
+  expect(state.measurements).toBe(0);
+  screen.press("Measure files");
+  expect(state.measurements).toBeGreaterThan(0);
+  screen.press("Task A");
+  expect(state.opened).toHaveBeenCalledWith({ environmentId: "environment", threadId: "task" });
+  expect(state.worktrees).toEqual([]);
+});

@@ -261,6 +261,33 @@ function cgroupNumber(text: string, pattern: RegExp): number | null {
   return value === undefined ? null : Number(value);
 }
 
+export function makeDiskReader() {
+  // libuv cannot cancel a started `statfs`, so a hung mount gets at most one in flight.
+  const pendingStatfs = new Set<string>();
+  return (directory: string) =>
+    Effect.promise(() => {
+      if (pendingStatfs.has(directory)) return Promise.resolve(null);
+      pendingStatfs.add(directory);
+      // An unreadable volume is reported as unknown, not as an error.
+      return NodeFSP.statfs(directory)
+        .catch(() => null)
+        .finally(() => pendingStatfs.delete(directory));
+    }).pipe(
+      // A hung network mount must not hold the sample.
+      Effect.timeoutOption("1 second"),
+      Effect.map((stats) =>
+        stats._tag === "Some" && stats.value !== null
+          ? {
+              free: stats.value.bavail * stats.value.bsize,
+              total: stats.value.blocks * stats.value.bsize,
+              freeFiles: stats.value.files > 0 ? stats.value.ffree : null,
+              type: stats.value.type,
+            }
+          : null,
+      ),
+    );
+}
+
 const make = Effect.fn("makeHostResources")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const platform = yield* HostProcess.Platform;
@@ -282,28 +309,7 @@ const make = Effect.fn("makeHostResources")(function* () {
 
   const readFile = (path: string) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
 
-  // libuv cannot cancel a started `statfs`, so a hung mount gets at most one in flight.
-  const pendingStatfs = new Set<string>();
-  const readDiskSpace = (directory: string) =>
-    Effect.promise(() => {
-      if (pendingStatfs.has(directory)) return Promise.resolve(null);
-      pendingStatfs.add(directory);
-      // An unreadable volume is reported as unknown, not as an error.
-      return NodeFSP.statfs(directory)
-        .catch(() => null)
-        .finally(() => pendingStatfs.delete(directory));
-    }).pipe(
-      // A hung network mount must not hold the sample.
-      Effect.timeoutOption("1 second"),
-      Effect.map((stats) =>
-        stats._tag === "Some" && stats.value !== null
-          ? {
-              free: stats.value.bavail * stats.value.bsize,
-              total: stats.value.blocks * stats.value.bsize,
-            }
-          : null,
-      ),
-    );
+  const readDiskSpace = makeDiskReader();
 
   // The volume under the most pressure decides, so a severe small volume is not hidden by a larger one.
   const diskSpace = Effect.gen(function* () {

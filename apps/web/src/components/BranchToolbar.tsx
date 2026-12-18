@@ -1,3 +1,4 @@
+import { WorktreeInventoryButton } from "./WorktreeInventory";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -869,6 +870,9 @@ export const BranchToolbar = memo(function BranchToolbar({
         </div>
       ) : null}
 
+      {showGitControls && (
+        <WorktreeInventoryButton compact project={activeProject} currentPath={activeWorktreePath} />
+      )}
       {offersRepositoryChoice ? (
         <WorktreeRepositoriesControl
           project={activeProject}

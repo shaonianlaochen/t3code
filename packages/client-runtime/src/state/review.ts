@@ -111,6 +111,12 @@ export function createReviewEnvironmentAtoms<R, E>(
     });
   };
   return {
+    worktrees: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:worktree-inventory",
+      tag: WS_METHODS.worktreeInventory,
+      idleTtlMs: 0,
+      staleTimeMs: 0,
+    }),
     branchCommits: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:review:branch-commits",
       tag: WS_METHODS.reviewGetBranchCommits,
