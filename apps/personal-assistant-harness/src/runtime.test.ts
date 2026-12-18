@@ -1696,3 +1696,87 @@ effectIt.layer(NodeServices.layer)("M2 upgrade", (it) => {
       }),
   );
 });
+
+effectIt.layer(NodeServices.layer)("M2 invalidation", (it) => {
+  it.effect(
+    "filters stale versions on a cold restore and retains a fresh snapshot and unrelated facts",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture,
+          fs = yield* FileSystem.FileSystem;
+        const c = yield* start(dir, { config: mock });
+        const learn = Effect.fn(function* (texts: string[]) {
+          for (const text of texts) yield* c.send(yield* c.create(), text);
+          yield* c.call(base + "dream", {});
+          return (yield* c.call(base + "backups", {})).data as {
+            id: string;
+            head: string;
+            watermark: number;
+          };
+        });
+        const old = yield* learn([
+          "我喜欢横笛",
+          "我现在喝果汁",
+          "我的生日是七月初三",
+          "我喜欢围棋",
+        ]);
+        const repeated = yield* learn(["我爱长笛"]);
+        expect(repeated.head).toBe(old.head);
+        const latest = yield* learn(["我不再喜欢长笛了", "我现在改喝牛奶", "我的生日是八月初二"]);
+        expect(latest.watermark - old.watermark).toBe(3);
+        yield* c.close;
+        for (const snap of [old, latest]) {
+          const dest = yield* fixture;
+          yield* fs.copy(dir + "/memory-vault", dest + "/memory-vault");
+          const fresh = yield* start(dest, { config: mock });
+          const restore = (head: string) =>
+            fresh.call(base + "restores", { id: snap.id, head, confirm: true });
+          expect((yield* restore(old.head)).status).toBe(409);
+          expect((yield* restore(latest.head)).status).toBe(200);
+          const rows = (yield* fresh.call(memories)).data as Item[];
+          expect(rows.filter((x) => x.state === "active").map((x) => x.value)).toEqual(
+            snap === old ? ["围棋"] : ["围棋", "牛奶"],
+          );
+          expect((yield* fresh.call(base + "search", query("生日"))).data).toEqual([]);
+          if (snap === old) {
+            expect(rows).toHaveLength(1);
+            yield* fresh.send(yield* fresh.create(), "我喜欢长笛");
+            yield* fresh.call(base + "dream", {});
+            expect((yield* fresh.call(base + "search", query("长笛"))).data).toMatchObject([
+              { value: "长笛" },
+            ]);
+          }
+        }
+      }),
+  );
+  it.effect(
+    "quarantines an interrupted automatic replacement on restart without replaying the job",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture;
+        const c = yield* start(dir, { config: mock });
+        const u = yield* c.create();
+        yield* c.send(u, "我现在喝椰汁");
+        yield* c.call(base + "dream", {});
+        const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
+        try {
+          db.exec(
+            "CREATE TRIGGER stop_apply BEFORE UPDATE ON memory_vault BEGIN SELECT RAISE(ABORT,'fault'); END",
+          );
+          yield* c.send(u, "我现在改喝酸奶");
+          yield* c.call(base + "dream", {});
+          expect((yield* c.call(base + "export")).status).toBe(409);
+          db.exec("DROP TRIGGER stop_apply");
+        } finally {
+          db.close();
+        }
+        yield* c.close;
+        const after = yield* start(dir, { config: mock });
+        yield* after.call(base + "dream", {});
+        expect((yield* after.call(base + "search", query("饮品"))).data).toEqual([]);
+        expect((yield* after.call(memories)).data).toMatchObject([
+          { value: "椰汁", state: "disputed" },
+        ]);
+      }),
+  );
+});

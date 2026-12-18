@@ -16,7 +16,8 @@ interface Entry {
   scope: string;
   tag: string;
   previous?: string;
-  action: "forget" | "correct" | "rollback" | "approve";
+  source?: number;
+  action: "invalidate" | "forget" | "correct" | "rollback" | "approve";
 }
 interface Ledger {
   id: string;
@@ -35,7 +36,7 @@ interface Snapshot {
   watermark: number;
   claims: Claim[];
   dependencies?: Dependency[];
-  evidence: { claim: string }[];
+  evidence: { claim: string; conversation: string | null; quote: string; basis?: string | null }[];
   revisions: { claim: string }[];
 }
 const invalid = () => new Failure({ status: 409, detail: "invalid_backup_or_ledger" });
@@ -233,9 +234,27 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
   if (row)
     for (let i = row.applied; i < ledger.entries.length; i++) {
       const entry = ledger.entries[i]!;
-      // Only erasures can be replayed from opaque keys. Never expose a rolled-back correction.
-      if (entry.action !== "forget") return yield* invalid();
-      yield* sql.withTransaction(apply(entry, i + 1));
+      if (entry.action === "invalidate" && entry.source !== undefined) {
+        // The file reached disk before SQLite committed. We have no replacement
+        // plaintext. Suspend the old targets and consume only this source job.
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const scope = entry.scope;
+            const rows =
+              yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} AND state='active'`;
+            const tags = new Set(hashes(entry));
+            for (const c of rows)
+              if (tags.has(tag(scope, c.slot)))
+                yield* sql`UPDATE claims SET state='disputed' WHERE id=${c.id}`;
+            for (const hash of tags)
+              yield* sql`INSERT OR REPLACE INTO context_fences VALUES(${hash},(SELECT coalesce(max(seq),0) FROM turns))`;
+            yield* sql`DELETE FROM turn_links WHERE tag=${"pending:" + entry.source}`;
+            yield* sql`DELETE FROM dream_jobs WHERE scope=${scope} AND seq=${entry.source!}`;
+            yield* apply(entry, i + 1);
+          }),
+        );
+      } else if (entry.action === "forget") yield* sql.withTransaction(apply(entry, i + 1));
+      else return yield* invalid();
     }
   const guard = Effect.gen(function* () {
     const [state] = yield* sql<{
@@ -250,10 +269,14 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     slot: string,
     action: Entry["action"],
     additional: string[] = [],
+    source?: number,
   ) {
     yield* guard;
 
-    const rows = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope}`;
+    const rows =
+      action === "invalidate" && !slot.includes("·") && !additional.length
+        ? []
+        : yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope}`;
     const keys = expand(
       scope,
       rows,
@@ -266,6 +289,7 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
       tag: tag(scope, slot),
       related: [...related],
       action,
+      ...(source === undefined ? {} : { source }),
       previous: vault.head(),
     };
     yield* Effect.try({ try: () => vault.append(entry), catch: invalid });
@@ -282,9 +306,9 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
   const dump = Effect.fn("Memory.export")(function* (scope: string) {
     yield* guard;
     const claims = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} ORDER BY rowid`;
-    const evidence = yield* sql<{
-      claim: string;
-    }>`SELECT * FROM evidence WHERE scope=${scope} ORDER BY rowid`;
+    const evidence = yield* sql<
+      Snapshot["evidence"][number]
+    >`SELECT * FROM evidence WHERE scope=${scope} ORDER BY rowid`;
     const revisions = yield* sql<{
       claim: string;
     }>`SELECT * FROM revisions WHERE scope=${scope} ORDER BY rowid`;
@@ -327,12 +351,19 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     const claims = data.claims.filter(
       (c) => !stale.has(tag(scope, c.slot)) && !(legacyErasure && c.origin === "feedback"),
     );
-    if (data.version === 2)
+    // Older writers did not journal spoken retractions or replacements.
+    if (data.version < 4)
       for (const c of claims) if (c.origin === "user" && c.state === "active") c.state = "disputed";
     const ids = new Set(claims.map((c) => c.id));
     for (const c of claims) yield* sql`INSERT INTO claims ${sql.insert({ ...c })}`;
-    for (const e of data.evidence)
-      if (ids.has(e.claim)) yield* sql`INSERT INTO evidence ${sql.insert(e)}`;
+    for (const e of data.evidence) {
+      if (!ids.has(e.claim)) continue;
+      if (data.version < 4 && e.conversation !== null) {
+        e.quote = "";
+        e.basis = null;
+      }
+      yield* sql`INSERT INTO evidence ${sql.insert(e)}`;
+    }
     for (const r of data.revisions)
       if (ids.has(r.claim)) yield* sql`INSERT INTO revisions ${sql.insert(r)}`;
     for (const d of deps)

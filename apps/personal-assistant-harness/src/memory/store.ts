@@ -148,7 +148,7 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       if (proposed.length)
         yield* sql`INSERT INTO revisions(id,scope,claim,action) VALUES(${uuid()},${scope},${id},'proposed')`;
     }
-    return id;
+    return { id, invalidated: affected.length ? slot : undefined };
   });
   const remember = Effect.fn("Memory.remember")(function* (scope: string, x: Candidate) {
     const [old] =
@@ -158,9 +158,9 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
         return { id: old.id };
       return yield* conflict();
     }
-    const id = yield* record(scope, x);
-    if (!id) return yield* new Failure({ status: 409, detail: "forgotten_slot" });
-    return { id };
+    const saved = yield* record(scope, x);
+    if (!saved) return yield* new Failure({ status: 409, detail: "forgotten_slot" });
+    return { id: saved.id };
   });
   const next = Effect.gen(function* () {
     yield* vault.guard;
@@ -217,7 +217,13 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
         if (valid && (yield* epoch(scope)) === work.epoch) {
           if (reason)
             yield* sql`INSERT OR IGNORE INTO reflection_denials VALUES(${seq},${scope},${reason})`;
-          for (const x of items) yield* record(scope, x, source);
+          const invalidated = new Set<string>();
+          for (const x of items) {
+            const saved = yield* record(scope, x, source);
+            if (saved?.invalidated) invalidated.add(saved.invalidated);
+          }
+          const [slot, ...others] = invalidated;
+          if (slot) yield* vault.record(scope, slot, "invalidate", others, seq);
         }
         yield* sql`DELETE FROM turn_links WHERE tag=${"pending:" + seq}`;
         yield* sql`DELETE FROM dream_jobs WHERE seq=${seq}`;
@@ -297,7 +303,6 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
 
     const key = identity(c.slot, value);
     if (aliases(key).some((k) => vault.blocked.has(vault.tag(scope, k)))) return yield* conflict();
-    const receipt = yield* vault.record(scope, c.slot, "correct", [key]);
     const next = yield* record(
       scope,
       { kind: c.kind as Candidate["kind"], slot: c.slot, value },
@@ -305,7 +310,8 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       id,
     );
     if (!next) return yield* conflict();
-    return { id: next, ...receipt };
+    const receipt = yield* vault.record(scope, c.slot, "correct", [key]);
+    return { id: next.id, ...receipt };
   });
   const forget = Effect.fn("Memory.forget")(function* (scope: string, id: string) {
     const c = yield* find(scope, id);
