@@ -20,6 +20,9 @@ import * as BootService from "../cloud/bootService.ts";
 import { upsertServiceEnv } from "./service.ts";
 import { connectEnabled, planRoutes, statusCommand, upCommand } from "./up.ts";
 
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
+
 const none = Option.none<boolean>();
 
 it.each([

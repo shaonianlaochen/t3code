@@ -78,6 +78,9 @@ import { errorDisplayMessage, errorI18nMessage } from "../errors/translatable.ts
 import { runAtomCommand } from "./runtime.ts";
 import { applyServerConfigProjection } from "./serverConfigProjection.ts";
 
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
+
 const CONFIG = {
   availableEditors: [],
   issues: [],

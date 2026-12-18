@@ -1,3 +1,4 @@
+const distribution = require("../../packages/shared/src/distribution.json");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -24,7 +25,10 @@ const defaultResolve = config.resolver?.resolveRequest;
 config.resolver = {
   ...config.resolver,
   resolveRequest(context, name, platform) {
-    if (platform === "android" && process.env.T3CODE_TAILNET_NOTIFICATIONS === "1") {
+    if (
+      platform === "android" &&
+      (!distribution.connect || process.env.T3CODE_TAILNET_NOTIFICATIONS === "1")
+    ) {
       if (name === "@t3tools/shared/connectBuild" || name.endsWith("/remoteRegistration")) {
         return {
           type: "sourceFile",

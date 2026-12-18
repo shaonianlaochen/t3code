@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   AuthEnvironmentMaintainScope,
   sessionGrantsScope,
@@ -29,6 +30,7 @@ export function supportsEnvironmentUpdate(
   capabilities: Pick<ExecutionEnvironmentCapabilities, "serverSelfUpdate" | "desktopAppUpdate">,
 ) {
   return (
+    T3_CONNECT_INCLUDED &&
     capabilities.serverSelfUpdate !== undefined &&
     (capabilities.serverSelfUpdate !== "desktop-managed" || capabilities.desktopAppUpdate === true)
   );
@@ -67,6 +69,7 @@ async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
 }
 
 export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
+  if (!T3_CONNECT_INCLUDED) return null;
   const channel = cliReleaseChannelOf(currentVersion);
   // Public release pages avoid the anonymous API quota shared by devices on the same network.
   const response = await fetchReleases(

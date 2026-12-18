@@ -10,6 +10,9 @@ import { FetchHttpClient } from "effect/http";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { allowedFor, relayLayer } from "./relayTracing.ts";
 
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
+
 const tracesTo = (policy?: ManagedPolicyDocument) =>
   Effect.service(RelayTracing.RelayClientTracer).pipe(
     Effect.provide(

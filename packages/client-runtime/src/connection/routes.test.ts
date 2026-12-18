@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
@@ -26,6 +27,9 @@ import {
   upsertRoute,
   usableRoutes,
 } from "./routes.ts";
+
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 

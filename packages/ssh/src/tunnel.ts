@@ -1165,12 +1165,16 @@ export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string
     const digest = input?.executableSha256?.trim().toLowerCase();
     if (!digest || !/^[a-f0-9]{64}$/u.test(digest)) {
       return `#!/bin/sh
-echo 'SSH requires a verified remote executable. Configure T3CODE_SSH_EXECUTABLE_SHA256 for ~/.local/bin/t3 or pair the running server directly.' >&2
+echo 'SSH requires a verified remote executable. Configure T3CODE_SSH_EXECUTABLE_SHA256 for ~/.local/bin/t3-independent or pair the running server directly.' >&2
 exit 1`;
     }
     return `#!/bin/sh
 set -eu
-exe="$HOME/.local/bin/t3"
+exe="$HOME/.local/bin/t3-independent"
+if [ ! -x "$exe" ] || [ -L "$exe" ] || [ "$(head -c 2 "$exe")" = '#!' ]; then
+  echo 'A standalone remote binary is required. Launcher scripts are not supported.' >&2
+  exit 1
+fi
 if command -v sha256sum >/dev/null 2>&1; then
   hash=$(sha256sum < "$exe")
 else
@@ -1216,6 +1220,21 @@ export function buildRemoteNodeEnvScript(input?: RemoteT3RunnerOptions): string 
 }
 
 export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
+  if (!T3_CONNECT_INCLUDED && !isNodeScriptRunner(input) && !input?.executableSha256) {
+    // Reattach an already paired session without running or replacing any remote t3 binary.
+    return `set -eu
+node - "$HOME/.t3/userdata/server-runtime.json" <<'NODE'
+const record = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
+const origin = new URL(record.origin);
+const port = Number(record.port);
+const pid = Number(record.pid);
+if (!Number.isInteger(port) || port < 1 || port > 65535 || !Number.isInteger(pid) || pid < 1 ||
+    origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname) ||
+    Number(origin.port || 80) !== port) process.exit(1);
+process.kill(pid, 0);
+process.stdout.write(JSON.stringify({remotePort:port,serverKind:"external"}));
+NODE`;
+  }
   return applyScriptPlaceholders(REMOTE_LAUNCH_SCRIPT, {
     T3_UPDATE_MARKER_FILE: DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
     T3_UPDATE_TTL_MS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS),
@@ -1240,6 +1259,9 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
 }
 
 function buildRemotePairingScript(stateKey: string, input?: RemoteT3RunnerOptions): string {
+  if (!T3_CONNECT_INCLUDED && !isNodeScriptRunner(input))
+    return `set -- auth pairing create --base-dir "$HOME/.t3" --json
+${buildRemoteT3RunnerScript(input)}`;
   return applyScriptPlaceholders(REMOTE_PAIRING_SCRIPT, {
     T3_STATE_KEY: stateKey,
     T3_ENSURE_T3_HOME_SCRIPT: REMOTE_ENSURE_T3_HOME_SCRIPT,

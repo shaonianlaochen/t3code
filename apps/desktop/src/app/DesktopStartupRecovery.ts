@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import type { DesktopUpdateState } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -81,6 +82,8 @@ const actionLink = (action: StartupRecoveryAction, label: string, primary = fals
   `<a class="button${primary ? " primary" : ""}" href="${ACTION_ORIGIN}/${action}">${escapeHtml(label)}</a>`;
 
 function describeOffer(offer: StartupRecoveryOffer): { text: string; action: string } {
+  if (!T3_CONNECT_INCLUDED && (offer._tag === "Reinstall" || offer._tag === "Releases"))
+    return { text: "", action: "" };
   switch (offer._tag) {
     case "Checking":
       return { text: m(msg("Checking for a newer version…")), action: "" };
@@ -256,12 +259,12 @@ export const listen: Effect.Effect<
         return;
       }
       case "reinstall":
-        if (current._tag === "Reinstall") {
+        if (T3_CONNECT_INCLUDED && current._tag === "Reinstall") {
           yield* electronShell.openExternal(`${RELEASES_URL}/tag/v${current.version}`);
         }
         return;
       case "releases":
-        yield* electronShell.openExternal(RELEASES_URL);
+        if (T3_CONNECT_INCLUDED) yield* electronShell.openExternal(RELEASES_URL);
         return;
       case "copy": {
         const failure = yield* Ref.get(failureRef);

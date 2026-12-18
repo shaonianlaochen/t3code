@@ -6,6 +6,9 @@ import {
   readHostedPairingRequest,
 } from "./hostedPairing";
 
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
+
 describe("hostedPairing", () => {
   afterEach(() => {
     vi.unstubAllEnvs();

@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import * as NodeModule from "node:module";
 
 import { assert, describe, it } from "@effect/vitest";
@@ -25,6 +26,9 @@ import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 import { flushCallbacks, makeHarness } from "./updatesTestHarness.ts";
+
+// Exercise the upstream distribution explicitly.
+vi.mock("@t3tools/shared/connectBuild", () => ({ T3_CONNECT_INCLUDED: true }));
 
 const encodeUpdateState = Schema.encodeEffect(DesktopUpdateStateSchema);
 

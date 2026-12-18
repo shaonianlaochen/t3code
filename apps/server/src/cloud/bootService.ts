@@ -1522,6 +1522,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   });
 
   const restart: BootService["Service"]["restart"] = Effect.gen(function* () {
+    if (!T3_CONNECT_INCLUDED)
+      return yield* new BootServiceCommandError({
+        step: "verifying the installed service (restart disabled)",
+      });
     const manager = yield* requireManager;
     const unit = yield* readUnit().pipe(Effect.option);
     if (Option.isNone(unit)) return "skipped" as const;
@@ -1559,6 +1563,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     if (installedBaseDir === undefined || !(yield* isThisHome(installedBaseDir))) {
       return yield* operation;
     }
+    if (!T3_CONNECT_INCLUDED)
+      return yield* new BootServiceCommandError({
+        step: "verifying the installed service (restart disabled)",
+      });
     // `is-active` misses crash-looping systemd units; launchd can be loaded without a pid.
     // Always stop; restore only if previously active, enabled, or loaded,
     // so disabled crash loops stay stopped.
