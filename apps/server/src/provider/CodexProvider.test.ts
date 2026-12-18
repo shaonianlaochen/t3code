@@ -386,7 +386,9 @@ it.effect("keeps the quota helper warm while allowing plugin discovery for the s
       launchArgs: "--enable plugins",
     };
     const read = helper.withClient({ ...launch, skipPluginSync: true }, () => Effect.void);
-    const skills = yield* makeCodexSkillsProbe(helper);
+    const skills = yield* makeCodexSkillsProbe(helper).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
     yield* read;
     yield* skills({ ...launch, cwd: "/alpha" });
     yield* read;
