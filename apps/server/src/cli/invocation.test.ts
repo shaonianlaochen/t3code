@@ -1,3 +1,4 @@
+import { cliShimMarker } from "@t3tools/shared/distribution";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -88,7 +89,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       const home = yield* fs.makeTempDirectoryScoped();
       const shim = path.join(home, ".local bin", "t3");
       yield* fs.makeDirectory(path.dirname(shim), { recursive: true });
-      yield* fs.writeFileString(shim, "#!/bin/sh\n", { mode: 0o755 });
+      yield* fs.writeFileString(shim, `#!/bin/sh\n# ${cliShimMarker}\n`, { mode: 0o755 });
       const desktop = {
         node: "/tmp/.mount_T3abc/t3code",
         entry: "/tmp/.mount_T3abc/resources/app.asar/apps/server/dist/bin.mjs",
@@ -97,6 +98,12 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
 
       expect(yield* rootCommand(desktop)).toBe(`sudo '${shim}' browser setup`);
 
+      expect(
+        yield* rootCommand({
+          ...desktop,
+          env: { SLWB_CLI_PATH: path.join(yield* pathWithT3, "lio") },
+        }),
+      ).toContain("requires an absolute launcher");
       // An unrelated `t3` on PATH, such as an older npm global, is another install's CLI.
       expect(yield* rootCommand({ ...desktop, path: yield* pathWithT3 })).toBe(
         `sudo '${shim}' browser setup`,
@@ -160,7 +167,7 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped();
       const shim = path.join(home, "t3.cmd");
-      yield* fs.writeFileString(shim, "@echo off\r\n");
+      yield* fs.writeFileString(shim, `@echo off\r\nrem ${cliShimMarker}\r\n`);
       const hostCommand = (platform: NodeJS.Platform, env: Record<string, string>) =>
         resolveHostCliCommand("doctor", ["--base-dir", "C:\\Users\\Jane Doe\\.t3"]).pipe(
           Effect.provideService(HostProcess.ExecutablePath, "C:\\Program Files\\T3 Code\\t3.exe"),
@@ -200,7 +207,9 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const bin = yield* fs.makeTempDirectoryScoped();
-        yield* fs.writeFileString(path.join(bin, "lio"), "#!/bin/sh\n", { mode: 0o755 });
+        yield* fs.writeFileString(path.join(bin, "lio"), `#!/bin/sh\n# ${cliShimMarker}\n`, {
+          mode: 0o755,
+        });
         const hostCommand = (searchPath: string) =>
           resolveHostCliCommand("doctor").pipe(
             Effect.provideService(HostProcess.ExecutablePath, "/usr/bin/node"),

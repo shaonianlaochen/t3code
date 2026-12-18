@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- Offline check must run before installing dependencies.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- Offline check must run without network access.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
-import { brand, runtime, release, trustedUpdates } from "../packages/shared/src/distribution.ts";
+import { brand, runtime, release, trustedUpdates } from "@t3tools/shared/distribution";
 import config from "../packages/shared/src/distribution.json" with { type: "json" };
 import cli from "../apps/server/package.json" with { type: "json" };
 import desktop from "../apps/desktop/package.json" with { type: "json" };
@@ -35,6 +35,16 @@ export function checkDistribution() {
       Object.keys(cli.bin).join() === brand.command &&
       desktop.productName === brand.name,
     "Package identities disagree",
+  );
+  const gnome = (file: string) => read("apps/desktop/gnome-extension/" + file);
+  const capture = gnome("captureService.js");
+  requireCondition(
+    [gnome("bundle.json"), gnome("metadata.json")].every(
+      (json) => JSON.parse(json).uuid === "snap-shot@" + runtime.id,
+    ) &&
+      ["", ".dev"].every((suffix) => capture.includes(`"${runtime.id}${suffix}.SnapShot"`)) &&
+      !capture.includes("com.t3tools.T3Code"),
+    "The GNOME extension must only accept this installation's desktop IDs",
   );
   const docker = read("distribution/Dockerfile");
   const compose = read("distribution/compose.yaml");

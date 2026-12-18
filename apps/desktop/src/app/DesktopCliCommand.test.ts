@@ -198,7 +198,11 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       const launcher = path.join(home, ".slwb", "bin", "lio");
       yield* fs.writeFileString(launcher, "npm's lio\n");
       env.PATH = path.dirname(launcher);
-      expect(yield* command.state).toMatchObject({ onPath: false, shadowedBy: launcher });
+      expect(yield* command.state).toMatchObject({
+        onPath: false,
+        launcherPath: null,
+        shadowedBy: launcher,
+      });
       expect((yield* Effect.flip(command.install)).message).toContain("Could not set up");
       yield* command.uninstall;
       expect(yield* fs.readFileString(launcher)).toBe("npm's lio\n");

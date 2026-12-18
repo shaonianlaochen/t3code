@@ -44,20 +44,24 @@ describe("resolveTriageCommand", () => {
     ).resolves.toBe("& 'C:\\Users\\Jo O''Neil\\.t3\\bin\\t3.cmd' triage");
   });
 
-  it("falls back to npx without a usable desktop launcher", async () => {
+  it("never suggests an unverified CLI without a usable desktop launcher", async () => {
     using _warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await expect(resolveTriageCommand(undefined)).resolves.toBe("lio triage");
-    await expect(resolveTriageCommand({} as DesktopBridge)).resolves.toBe("lio triage");
+    await expect(resolveTriageCommand(undefined)).resolves.toBe(
+      "# No verified Lio launcher available.",
+    );
+    await expect(resolveTriageCommand({} as DesktopBridge)).resolves.toBe(
+      "# No verified Lio launcher available.",
+    );
     await expect(resolveTriageCommand(desktopWith(async () => notOnPath(null)))).resolves.toBe(
-      "lio triage",
+      "# No verified Lio launcher available.",
     );
     const staleWindowsPathEntry = { ...notOnPath(null), supported: true, onPath: true };
     await expect(
       resolveTriageCommand(desktopWith(async () => staleWindowsPathEntry)),
-    ).resolves.toBe("lio triage");
+    ).resolves.toBe("# No verified Lio launcher available.");
     await expect(
       resolveTriageCommand(desktopWith(() => Promise.reject(new Error("ipc closed")))),
-    ).resolves.toBe("lio triage");
+    ).resolves.toBe("# No verified Lio launcher available.");
   });
 });
 

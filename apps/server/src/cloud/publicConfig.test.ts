@@ -67,7 +67,7 @@ it("product opt-out disables relay tracing with either built-in or runtime crede
   };
   const env = {
     SLWB_TELEMETRY_ENABLED: "false",
-    T3CODE_OTEL_SDK_DISABLED: "false",
+    SLWB_OTEL_SDK_DISABLED: "false",
   };
 
   assert.equal(resolveRelayClientTracingConfig(env, fallback), null);

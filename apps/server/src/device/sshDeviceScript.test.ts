@@ -55,6 +55,18 @@ const probeAndroid = (setup: (home: string) => Promise<Record<string, string>>, 
     }
   });
 
+it.effect("rejects a device directory linked to the legacy installation", () =>
+  Effect.gen(function* () {
+    if ((yield* HostProcess.Platform) === "win32") return;
+    const error = yield* probeAndroid(async (home) => {
+      await NodeFSP.mkdir(NodePath.join(home, ".t3"));
+      await NodeFSP.symlink(".t3", NodePath.join(home, ".slwb"));
+      return {};
+    }).pipe(Effect.exit);
+    expect(String(error)).toContain("Refusing a shared device directory");
+  }),
+);
+
 it.effect("does not offer Android when the SDK adb cannot run", () =>
   Effect.gen(function* () {
     if ((yield* HostProcess.Platform) === "win32") return;
@@ -160,7 +172,7 @@ it.effect("stops a daemon left for its owner when starting without agent tools",
     yield* Effect.promise(async () => {
       const home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-ssh-start-"));
       try {
-        const state = NodePath.join(home, ".t3/device/hosts/owner");
+        const state = NodePath.join(home, ".slwb/device/hosts/owner");
         const daemonFile = NodePath.join(state, "daemon.json");
         const calls = NodePath.join(home, "calls");
         const failMarker = NodePath.join(home, "fail-stop");
@@ -207,7 +219,7 @@ it.effect("keeps a daemon record its missing agent CLI cannot stop", () =>
     yield* Effect.promise(async () => {
       const home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-ssh-start-"));
       try {
-        const state = NodePath.join(home, ".t3/device/hosts/owner");
+        const state = NodePath.join(home, ".slwb/device/hosts/owner");
         const daemonFile = NodePath.join(state, "daemon.json");
         await NodeFSP.mkdir(NodePath.join(home, "bin"));
         await NodeFSP.mkdir(state, { recursive: true });
@@ -257,10 +269,10 @@ it.effect("starts the hub requiring a session token and reports the one it print
           encoding: "utf8",
         });
       try {
-        const state = NodePath.join(home, ".t3/device/hosts/owner");
+        const state = NodePath.join(home, ".slwb/device/hosts/owner");
         const install = NodePath.join(
           home,
-          ".t3/device/tools",
+          ".slwb/device/tools",
           `expo-device-hub@${DEVICE_HUB_VERSION}`,
         );
         const entry = NodePath.join(install, "node_modules/expo-device-hub/dist/server/cli.mjs");

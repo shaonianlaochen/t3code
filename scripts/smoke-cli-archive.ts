@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { brand } from "@t3tools/shared/distribution";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Duration from "effect/Duration";
@@ -96,10 +97,14 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   const contentDir = path.join(scratch, root);
-  const executable = path.join(contentDir, platform === "win32" ? "t3.exe" : "t3");
+  const executable = path.join(
+    contentDir,
+    platform === "win32" ? brand.command + ".exe" : brand.command,
+  );
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   for (const required of [
     executable,
+    ...["LICENSE", "TRADEMARK.md", "node_modules"].map((name) => path.join(contentDir, name)),
     path.join(contentDir, "client/index.html"),
     path.join(contentDir, "client/.vite/manifest.json"),
     ...(platform === "linux" ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`] : []),
@@ -136,9 +141,9 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
 
-  // The service launcher loads outside the embedded CLI; without T3CODE_HOME it exits right away.
+  // Service launch is unavailable in local builds.
   const launcher = yield* runExecutable(executable, ["__service-launcher"], contentDir);
-  if (launcher.exitCode !== 1 || !launcher.stderr.includes("T3CODE_HOME is required")) {
+  if (launcher.exitCode !== 1 || !launcher.stderr.includes("Unverified service runtimes")) {
     return yield* new CliArchiveSmokeError({
       step: "running __service-launcher",
       detail: `exit ${String(launcher.exitCode)}\n${launcher.stdout}${launcher.stderr}`,
@@ -160,10 +165,10 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
           USERPROFILE: home,
           TMPDIR: scratch,
           TEMP: scratch,
-          T3CODE_HOME: home,
+          SLWB_HOME: home,
           // The archive has a release channel built in, so its events would
           // look like a real new install.
-          T3CODE_TELEMETRY_ENABLED: "false",
+          SLWB_TELEMETRY_ENABLED: "false",
         },
         extendEnv: false,
       },

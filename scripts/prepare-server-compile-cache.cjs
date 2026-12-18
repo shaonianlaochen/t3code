@@ -40,7 +40,9 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
       ? path.join(appOutDir, `${product}.app`, "Contents", "MacOS", product)
       : path.join(
           appOutDir,
-          electronPlatformName === "win32" ? `${product}.exe` : packager.executableName,
+          electronPlatformName === "win32"
+            ? `${packager.executableName}.exe`
+            : packager.executableName,
         );
   const helper = path.join(
     resources,
@@ -49,10 +51,11 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
   );
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
   for (const name of Object.keys(env)) {
-    if (name.startsWith("NODE_") || name.startsWith("T3CODE_")) delete env[name];
+    if (name.startsWith("NODE_") || name.startsWith("T3CODE_") || name.startsWith("SLWB_"))
+      delete env[name];
   }
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "t3-release-cache-"));
-  env.T3CODE_HOME = state;
+  env.SLWB_HOME = state;
   let result;
   try {
     // Run a script file, not -e: -e defines a global __filename of "[eval]", which

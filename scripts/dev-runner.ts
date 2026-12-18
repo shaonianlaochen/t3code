@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { checkStateOwner } from "@t3tools/shared/distributionHome";
+import { checkStateOwner, sharesLiveState } from "@t3tools/shared/distributionHome";
 import { runtime } from "@t3tools/shared/distribution";
 import * as NodeOS from "node:os";
 
@@ -853,6 +853,8 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     const stateDirectory = env.SLWB_HOME
       ? path.join(env.SLWB_HOME, "userdata")
       : path.join(baseDir, "dev");
+    if (sharesLiveState(stateDirectory, path.join(yield* HostProcess.HomeDirectory, ".slwb")))
+      throw new Error("Refusing to use the installed profile for development.");
     checkStateOwner(stateDirectory, false);
     yield* acquireDevRunnerLock(
       stateDirectory,
@@ -917,10 +919,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
         // The app is reached from the tailnet origin. Vite already allows
         // *.ts.net hosts; the backend needs the origin for credentialed
         // requests that bypass the proxy (desktop renderer, direct calls).
-        env.T3CODE_DEV_ALLOWED_ORIGINS = [
-          env.T3CODE_DEV_ALLOWED_ORIGINS,
-          new URL(shared.url).origin,
-        ]
+        env.SLWB_DEV_ALLOWED_ORIGINS = [env.SLWB_DEV_ALLOWED_ORIGINS, new URL(shared.url).origin]
           .filter((entry) => entry && entry.length > 0)
           .join(",");
         if (input.devUrl === undefined) {

@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodeFS from "node:fs";
 import { expect, it } from "vitest";
 import { appSchemes, brand, runtime, release, trustedUpdates } from "./distribution.ts";
-import { independentHome, checkStateOwner } from "./distributionHome.ts";
+import { independentHome, sharesLiveState, checkStateOwner } from "./distributionHome.ts";
 
 it("keeps storage and protocol identities independent of display names", () => {
   expect(appSchemes).toEqual(["slwb", "slwb-dev", "slwb-preview"]);
@@ -22,12 +22,31 @@ it("rejects old profiles, aliases, unowned data, and foreign markers without cha
   try {
     for (const name of [".t3", "T3 Code (Dev)", "t3code-v2", ".T3"])
       expect(() => independentHome(NodePath.join(dir, name, "userdata"))).toThrow();
+    const live = NodePath.join(dir, ".slwb");
+    const dev = NodePath.join(dir, "worktree");
+    NodeFS.mkdirSync(NodePath.join(live, "userdata"), { recursive: true });
+    NodeFS.mkdirSync(dev);
+    NodeFS.symlinkSync(NodePath.join(live, "userdata"), NodePath.join(dev, "userdata"), "junction");
+    expect(sharesLiveState(NodePath.join(dev, "userdata"), live)).toBe(true);
+    expect(sharesLiveState(NodePath.join(live, "dev"), live)).toBe(false);
     const old = NodePath.join(dir, ".t3");
     NodeFS.mkdirSync(old);
     const alias = NodePath.join(dir, "alias");
     NodeFS.symlinkSync(old, alias, "junction");
     expect(() => independentHome(NodePath.join(alias, "not-yet-created"))).toThrow();
     expect(NodeFS.readdirSync(old)).toEqual([]);
+    for (const file of [
+      "client-settings.json",
+      "saved-environments.json",
+      "settings.json",
+      "desktop-settings.json",
+    ]) {
+      const unowned = NodePath.join(dir, file + "-dir");
+      NodeFS.mkdirSync(unowned);
+      NodeFS.writeFileSync(NodePath.join(unowned, file), "{}");
+      expect(() => checkStateOwner(unowned, true)).toThrow(/adopt/);
+      expect(NodeFS.readdirSync(unowned)).toEqual([file]);
+    }
     const other = NodePath.join(dir, "other");
     NodeFS.mkdirSync(other);
     NodeFS.writeFileSync(NodePath.join(other, "statev2.sqlite"), "old");

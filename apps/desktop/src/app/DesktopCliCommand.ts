@@ -1,4 +1,4 @@
-import { brand } from "@t3tools/shared/distribution";
+import { brand, isCliShim } from "@t3tools/shared/distribution";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.access has no execute check.
 import * as NodeFSP from "node:fs/promises";
 
@@ -111,7 +111,7 @@ export const make = Effect.gen(function* () {
       const info = yield* fs.stat(link);
       if (info.type !== "File" || Number(info.size) > 16_384) return false;
       const content = yield* fs.readFileString(link);
-      return content.includes(DesktopCliShim.MARKER);
+      return isCliShim(content);
     },
     Effect.orElseSucceed(() => false),
   );
@@ -124,7 +124,7 @@ export const make = Effect.gen(function* () {
       if (resolved !== ours) return false;
       const info = yield* fs.stat(candidate);
       if (info.type !== "File" || Number(info.size) > 16_384) return false;
-      return (yield* fs.readFileString(candidate)).includes(DesktopCliShim.MARKER);
+      return isCliShim(yield* fs.readFileString(candidate));
     },
     Effect.orElseSucceed(() => false),
   );
@@ -259,7 +259,7 @@ export const make = Effect.gen(function* () {
     if (!environment.isPackaged) {
       return { supported: false, installedPath: null, onPath: false, launcherPath: null } as const;
     }
-    const launcherPath = (yield* exists(launcher)) ? launcher : null;
+    const launcherPath = (yield* runsOurLauncher(launcher)) ? launcher : null;
     const found = yield* installedAt;
     // Our link into another T3 home is not this app's command; Install updates it in place.
     const installed =
@@ -271,12 +271,14 @@ export const make = Effect.gen(function* () {
     );
     const shadow = Option.isSome(shadowedBy) ? { shadowedBy: shadowedBy.value } : {};
     const first = yield* firstOnPath;
-    const onPath = windows
-      ? Option.isSome(installed) &&
-        Option.isNone(shadowedBy) &&
-        Option.isSome(first) &&
-        sameWindowsPath(first.value, launcher)
-      : Option.isSome(first) && (yield* runsOurLauncher(first.value));
+    const onPath =
+      launcherPath !== null &&
+      (windows
+        ? Option.isSome(installed) &&
+          Option.isNone(shadowedBy) &&
+          Option.isSome(first) &&
+          sameWindowsPath(first.value, launcher)
+        : Option.isSome(first) && (yield* runsOurLauncher(first.value)));
     // Only a folder missing from PATH, with no other t3 first: with one, the added folder (last
     // on PATH) would still not run this t3.
     const setup =

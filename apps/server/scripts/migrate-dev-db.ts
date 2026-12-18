@@ -8,6 +8,7 @@ import * as NodeURL from "node:url";
 import {
   independentHome,
   checkStateOwner,
+  sharesLiveState,
   checkDatabaseFiles,
 } from "@t3tools/shared/distributionHome";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
@@ -646,7 +647,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     fs.realPath(baseDir).pipe(Effect.orElseSucceed(() => baseDir)),
     fs.realPath(sharedHome).pipe(Effect.orElseSucceed(() => sharedHome)),
   ]);
-  if (canonicalBaseDir === canonicalSharedHome) {
+  if (canonicalBaseDir === canonicalSharedHome || sharesLiveState(stateDir, sharedHome)) {
     return yield* new MigrateDevDbSharedHomeError();
   }
   // Both destination and snapshot are deleted below; reject sources resolving to either.

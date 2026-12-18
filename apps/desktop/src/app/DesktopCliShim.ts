@@ -1,4 +1,4 @@
-import { runtime, brand } from "@t3tools/shared/distribution";
+import { cliShimMarker, isCliShim, brand } from "@t3tools/shared/distribution";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -11,7 +11,7 @@ import { makeComponentLogger } from "./DesktopObservability.ts";
 // AppImage mounts change each run; the launcher must mount the image itself.
 const { logInfo, logWarning } = makeComponentLogger("desktop-cli-shim");
 
-export const MARKER = `Managed CLI shim for ${runtime.id}.`;
+export const MARKER = cliShimMarker;
 
 const SERVER_ENTRY = "apps/server/dist/bin.mjs";
 
@@ -176,7 +176,7 @@ export const install = Effect.gen(function* () {
       ),
       Effect.map(Option.fromUndefinedOr),
     );
-    if (Option.isSome(existing) && !existing.value.includes(MARKER)) {
+    if (Option.isSome(existing) && !isCliShim(existing.value)) {
       yield* logWarning("leaving a t3 launcher the app did not write", { shimPath });
       return Option.none<string>();
     }

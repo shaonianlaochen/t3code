@@ -2,7 +2,7 @@ import { brand } from "@t3tools/shared/distribution";
 import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 
-const FALLBACK_TRIAGE_COMMAND = `${brand.command} triage`;
+const FALLBACK_TRIAGE_COMMAND = `# No verified ${brand.name} launcher available.`;
 const DOWNLOAD_URL = "https://t3.codes/download";
 const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
 const LAST_FAILURE_KEY = "slwb:boot-failed-at";
@@ -32,7 +32,7 @@ export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
     // Windows reports onPath from its PATH entry alone; only an existing launcher proves it runs.
     if (state?.launcherPath) {
       return state.onPath
-        ? FALLBACK_TRIAGE_COMMAND
+        ? `${brand.command} triage`
         : `${launcherCommand(state.launcherPath)} triage`;
     }
   } catch (error) {

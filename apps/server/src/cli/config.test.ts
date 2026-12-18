@@ -1,3 +1,4 @@
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
@@ -280,6 +281,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         const child = yield* liveProcess;
         assert(child.pid !== undefined);
         // The killed server's lock file stays behind, released.
+        checkStateOwner(path.join(baseDir, "userdata"), true);
         yield* Effect.scoped(acquireOwnership(baseDir));
         yield* fs.writeFileString(
           path.join(baseDir, "userdata", "server-runtime.json"),
@@ -661,7 +663,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       const path = yield* Path.Path;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-config-otlp-settings-" });
       const derivedPaths = yield* deriveExplicitServerPaths(baseDir, undefined);
-      yield* fs.makeDirectory(path.dirname(derivedPaths.settingsPath), { recursive: true });
+      checkStateOwner(path.dirname(derivedPaths.settingsPath), true);
       yield* fs.writeFileString(
         derivedPaths.settingsPath,
         `${JSON.stringify({
@@ -697,7 +699,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       const path = yield* Path.Path;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-config-otel-off-" });
       const derivedPaths = yield* deriveExplicitServerPaths(baseDir, undefined);
-      yield* fs.makeDirectory(path.dirname(derivedPaths.settingsPath), { recursive: true });
+      checkStateOwner(path.dirname(derivedPaths.settingsPath), true);
       yield* fs.writeFileString(
         derivedPaths.settingsPath,
         `${JSON.stringify({
@@ -742,13 +744,13 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
-  it.effect("lets T3CODE_OTEL_SDK_DISABLED=false override an ambient OTEL_SDK_DISABLED=true", () =>
+  it.effect("lets SLWB_OTEL_SDK_DISABLED=false override an ambient OTEL_SDK_DISABLED=true", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-config-otel-on-" });
       const derivedPaths = yield* deriveExplicitServerPaths(baseDir, undefined);
-      yield* fs.makeDirectory(path.dirname(derivedPaths.settingsPath), { recursive: true });
+      checkStateOwner(path.dirname(derivedPaths.settingsPath), true);
       yield* fs.writeFileString(
         derivedPaths.settingsPath,
         `${JSON.stringify({
@@ -780,7 +782,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           Layer.mergeAll(
             ConfigProvider.layer(
               ConfigProvider.fromEnv({
-                env: { T3CODE_OTEL_SDK_DISABLED: "false", OTEL_SDK_DISABLED: "true" },
+                env: { SLWB_OTEL_SDK_DISABLED: "false", OTEL_SDK_DISABLED: "true" },
               }),
             ),
             NetService.layer,
@@ -999,7 +1001,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           prefix: "t3-cli-config-otel-precedence-",
         });
         const derivedPaths = yield* deriveExplicitServerPaths(baseDir, undefined);
-        yield* fs.makeDirectory(path.dirname(derivedPaths.settingsPath), { recursive: true });
+        checkStateOwner(path.dirname(derivedPaths.settingsPath), true);
         yield* fs.writeFileString(
           derivedPaths.settingsPath,
           `${JSON.stringify({ observability: { otlpLogsUrl: "http://settings:4318/v1/logs" } })}\n`,
@@ -1067,7 +1069,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           prefix: "t3-cli-config-otel-off-",
         });
         const derivedPaths = yield* deriveExplicitServerPaths(baseDir, undefined);
-        yield* fs.makeDirectory(path.dirname(derivedPaths.settingsPath), { recursive: true });
+        checkStateOwner(path.dirname(derivedPaths.settingsPath), true);
         yield* fs.writeFileString(
           derivedPaths.settingsPath,
           `${JSON.stringify({ observability: { otlpLogsUrl: "http://settings:4318/v1/logs" } })}\n`,

@@ -98,7 +98,7 @@ const WSL_FORWARDED_ENV_NAMES = [
   "DO_NOT_TRACK",
   "T3CODE_FEATURE_FLAGS",
   // Otherwise the WSL server keeps exporting to endpoints from the bootstrap.
-  "T3CODE_OTEL_SDK_DISABLED",
+  "SLWB_OTEL_SDK_DISABLED",
   "OTEL_SDK_DISABLED",
   "SLWB_OTLP_HEADERS",
   "SLWB_OTLP_PROTOCOL",

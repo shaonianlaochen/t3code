@@ -1,3 +1,4 @@
+import { checkPrivateFiles, independentHome } from "@t3tools/shared/distributionHome";
 import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
@@ -140,6 +141,15 @@ const writeClientSettings = Effect.fnUntraced(function* (input: {
         }),
     ),
   );
+  yield* Effect.try({
+    try: () => independentHome(targetPath),
+    catch: (cause) =>
+      new DesktopClientSettingsWriteError({
+        operation: "resolve-symlink",
+        path: input.settingsPath,
+        cause,
+      }),
+  });
   const directory = input.path.dirname(targetPath);
   const tempPath = `${targetPath}.${process.pid}.${input.suffix}.tmp`;
   const encoded = yield* encodeClientSettingsJson(input.settings).pipe(
@@ -193,7 +203,16 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
 
   return DesktopClientSettings.of({
-    get: readClientSettings(fileSystem, environment.clientSettingsPath).pipe(
+    get: Effect.try({
+      try: () => checkPrivateFiles(environment.clientSettingsPath),
+      catch: (cause) =>
+        new DesktopClientSettingsReadError({
+          operation: "read-file",
+          path: environment.clientSettingsPath,
+          cause,
+        }),
+    }).pipe(
+      Effect.andThen(readClientSettings(fileSystem, environment.clientSettingsPath)),
       Effect.withSpan("desktop.clientSettings.get"),
     ),
     set: Effect.fn("desktop.clientSettings.set")(function (settings) {

@@ -1,3 +1,4 @@
+import { attribution } from "@t3tools/shared/distribution";
 import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
@@ -370,6 +371,12 @@ export function WelcomePage({
 function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const messages = useMessages();
   const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
+  if (!T3_CONNECT_INCLUDED)
+    return (
+      <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground">
+        {telemetryOff ?? attribution}
+      </p>
+    );
   return (
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
       {telemetryOff === undefined ? (

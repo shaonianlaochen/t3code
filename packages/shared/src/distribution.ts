@@ -2,6 +2,14 @@ import definition from "./distribution.json" with { type: "json" };
 
 // Display strings can change without changing any OS registration or storage key.
 export const { brand, runtime, release } = definition;
+export const cliShimMarker = `Managed CLI shim for ${runtime.id}.`;
+export const isCliShim = (body: string) => {
+  const header = body.split(/\r?\n/, 2);
+  return (
+    (header[0] === "#!/bin/sh" && header[1] === "# " + cliShimMarker) ||
+    (header[0] === "@echo off" && header[1] === "rem " + cliShimMarker)
+  );
+};
 export const homeDirectoryName = `.${runtime.namespace}`;
 export const desktopScheme = (development: boolean) =>
   development ? `${runtime.namespace}-dev` : runtime.namespace;

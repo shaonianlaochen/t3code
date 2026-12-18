@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Exercise the actual command entry points.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 
 it.each(["build-npm-launcher.ts", "npm-launcher/t3.mjs"])(
   "rejects npm distribution via %s",

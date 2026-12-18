@@ -709,6 +709,15 @@ export class DesktopBuildNoArtifactsProducedError extends Schema.TaggedError<Des
   }
 }
 
+class WslRuntimeDigestError extends Schema.TaggedError<WslRuntimeDigestError>()(
+  "WslRuntimeDigestError",
+  {},
+) {
+  override get message() {
+    return "WSL runtime does not match the independently verified digest.";
+  }
+}
+
 export class WslRuntimeArchiveMissingError extends Schema.TaggedError<WslRuntimeArchiveMissingError>()(
   "WslRuntimeArchiveMissingError",
   {
@@ -3094,9 +3103,7 @@ export const stageWslRuntimeArchive = Effect.fn("stageWslRuntimeArchive")(functi
   const digest = hash.digest("hex");
   if (!/^[a-f0-9]{64}$/.test(input.expectedSha256) || digest !== input.expectedSha256) {
     yield* fs.remove(input.archivePath);
-    return yield* Effect.fail(
-      new Error("WSL runtime does not match the independently verified digest."),
-    );
+    return yield* new WslRuntimeDigestError();
   }
   yield* fs.writeFileString(input.hashPath, `${digest}\n`);
   yield* Effect.log(

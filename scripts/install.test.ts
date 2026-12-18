@@ -5,9 +5,9 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeHttp from "node:http";
-import * as NodeEvents from "node:events";
+
 import * as NodeUtil from "node:util";
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 
 it("refuses remote installers before any network request or change to an existing command", async () => {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "installer-"));
@@ -19,12 +19,18 @@ it("refuses remote installers before any network request or change to an existin
     res.writeHead(404).end();
   });
   try {
-    server.listen(0, "127.0.0.1");
-    await NodeEvents.once(server, "listening");
+    await new Promise<void>((resolve, reject) =>
+      server.once("error", reject).listen(0, "127.0.0.1", resolve),
+    );
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Missing test listener");
     const base = `http://127.0.0.1:${address.port}`;
-    await fetch(base + "/control");
+    await new Promise<void>((resolve, reject) =>
+      NodeHttp.get(base + "/control", (response) => {
+        response.once("end", resolve);
+        response.resume();
+      }).once("error", reject),
+    );
     const win = HostProcess.Platform.defaultValue() === "win32";
     const script = NodePath.join(import.meta.dirname, win ? "install.ps1" : "install.sh");
     const exec = NodeUtil.promisify(NodeChildProcess.execFile);

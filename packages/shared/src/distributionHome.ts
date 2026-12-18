@@ -30,7 +30,7 @@ export function independentHome(path: string): string {
   return path;
 }
 
-function checkPrivateFiles(...files: string[]) {
+export function checkPrivateFiles(...files: string[]) {
   for (const file of files) {
     const info = NodeFS.lstatSync(independentHome(file), { throwIfNoEntry: false });
     if (info && (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1))
@@ -40,6 +40,27 @@ function checkPrivateFiles(...files: string[]) {
 
 export function checkDatabaseFiles(database: string) {
   checkPrivateFiles(...["", "-wal", "-shm", "-journal"].map((suffix) => database + suffix));
+}
+
+/** A worktree can alias the live profile through either its parent or userdata. */
+export function sharesLiveState(directory: string, sharedHome: string) {
+  const live = NodePath.join(sharedHome, "userdata");
+  const same = (a: string, b: string) => {
+    const first = NodeFS.statSync(a, { throwIfNoEntry: false, bigint: true });
+    const second = NodeFS.statSync(b, { throwIfNoEntry: false, bigint: true });
+    return (
+      first !== undefined &&
+      second !== undefined &&
+      first.dev === second.dev &&
+      first.ino === second.ino
+    );
+  };
+  return (
+    same(directory, live) ||
+    (NodePath.basename(directory) === "userdata" &&
+      same(NodePath.dirname(directory), sharedHome)) ||
+    same(NodePath.join(directory, "statev2.sqlite"), NodePath.join(live, "statev2.sqlite"))
+  );
 }
 
 /** A copied or renamed database is still an existing install. Never adopt it on first run. */
@@ -52,6 +73,9 @@ export function checkStateOwner(directory: string, claim: boolean) {
     ...[
       "settings.json",
       "desktop-settings.json",
+      "client-settings.json",
+      "saved-environments.json",
+      "ssh-launcher-id",
       "server-runtime.json",
       "dev-runner.sqlite",
       "dev-runner-owner.txt",
@@ -72,6 +96,10 @@ export function checkStateOwner(directory: string, claim: boolean) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   for (const name of [
+    "settings.json",
+    "client-settings.json",
+    "desktop-settings.json",
+    "saved-environments.json",
     "statev2.sqlite",
     "state.sqlite",
     "statev2.sqlite-wal",

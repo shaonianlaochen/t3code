@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
-import { expect, it } from "vitest";
+import { expect, it } from "vite-plus/test";
 import { checkDistribution, checkWebArtifact, inspectArtifact } from "./check-distribution.ts";
 
 it("keeps the local channel offline and refuses mixed Web artifacts", () => {

@@ -116,6 +116,28 @@ const withClientSettings = <A, E, R>(
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("DesktopClientSettings", () => {
+  it.effect(
+    "rejects a client settings link into an upstream profile before reading or writing",
+    () =>
+      withClientSettings(
+        Effect.gen(function* () {
+          const env = yield* DesktopEnvironment.DesktopEnvironment;
+          const fs = yield* FileSystem.FileSystem;
+          const settings = yield* DesktopClientSettings.DesktopClientSettings;
+          const home = yield* fs.makeTempDirectoryScoped();
+          const old = home + "/.t3";
+          yield* fs.makeDirectory(old);
+          const file = old + "/client-settings.json";
+          yield* fs.writeFileString(file, "{}");
+          yield* fs.makeDirectory(env.stateDir, { recursive: true });
+          yield* fs.symlink(file, env.clientSettingsPath);
+          yield* settings.get.pipe(Effect.flip);
+          yield* settings.set(clientSettings).pipe(Effect.flip);
+          assert.equal(yield* fs.readFileString(file), "{}");
+        }),
+      ),
+  );
+
   it.effect("saves through a symlinked client settings file without replacing the link", () =>
     withClientSettings(
       Effect.gen(function* () {

@@ -99,6 +99,7 @@ const layerDesktopEnvironment = Layer.unwrap(
     const platform = yield* HostProcess.Platform;
     const processArch = yield* HostProcess.Architecture;
     return DesktopEnvironment.layer({
+      claimProfile: true,
       dirname: __dirname,
       homeDirectory: NodeOS.homedir(),
       platform,
