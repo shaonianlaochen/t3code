@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
@@ -113,6 +114,7 @@ export interface RemoteT3RunnerOptions {
   readonly nodeScriptPath?: string | null;
   readonly nodeEngineRange?: string | null;
   readonly archiveVersion?: string | null;
+  readonly executableSha256?: string | undefined;
   readonly releaseBaseUrl?: string | null;
 }
 
@@ -1159,6 +1161,27 @@ export class SshMissingRunnerError extends Schema.TaggedError<SshMissingRunnerEr
 
 export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string {
   const nodeScriptPath = input?.nodeScriptPath?.trim() || "";
+  if (!T3_CONNECT_INCLUDED && !nodeScriptPath) {
+    const digest = input?.executableSha256?.trim().toLowerCase();
+    if (!digest || !/^[a-f0-9]{64}$/u.test(digest)) {
+      return `#!/bin/sh
+echo 'SSH requires a verified remote executable. Configure T3CODE_SSH_EXECUTABLE_SHA256 for ~/.local/bin/t3 or pair the running server directly.' >&2
+exit 1`;
+    }
+    return `#!/bin/sh
+set -eu
+exe="$HOME/.local/bin/t3"
+if command -v sha256sum >/dev/null 2>&1; then
+  hash=$(sha256sum < "$exe")
+else
+  hash=$(shasum -a 256 < "$exe")
+fi
+if [ "\${hash%% *}" != "${digest}" ]; then
+  echo 'Remote executable checksum mismatch.' >&2
+  exit 1
+fi
+exec "$exe" "$@"`;
+  }
   const archiveVersion = input?.archiveVersion?.trim() || "";
   if (nodeScriptPath === "" && archiveVersion === "") {
     throw new SshMissingRunnerError();
