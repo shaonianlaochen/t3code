@@ -1056,6 +1056,7 @@ describe("ProviderInstanceRegistry secret environment", () => {
     initial: Record<string, string>,
     configSchema: AnyProviderDriver["configSchema"] = Schema.Unknown,
     config: unknown = {},
+    blockedReason = (): string | undefined => undefined,
   ) {
     const vault = new Map(Object.entries(initial));
     const reads: Array<ReadonlyArray<string>> = [];
@@ -1101,9 +1102,11 @@ describe("ProviderInstanceRegistry secret environment", () => {
         ],
       },
     };
-    const makeGated = makeProviderInstanceRegistry({ drivers: [driver], configMap }).pipe(
-      Effect.provide(resolver),
-    );
+    const makeGated = makeProviderInstanceRegistry({
+      drivers: [driver],
+      configMap,
+      blockedReason,
+    }).pipe(Effect.provide(resolver));
     // Secrets are read after startup, so wait for the change that applies them.
     const make = Effect.gen(function* () {
       const built = yield* makeGated;
@@ -1162,6 +1165,20 @@ describe("ProviderInstanceRegistry secret environment", () => {
       expect(fixture.reads).toEqual([]);
       expect(fixture.invalidated).toEqual([]);
       expect(fixture.created).toHaveLength(1);
+    });
+  });
+
+  it.effect("does not prefetch external secrets for a policy-blocked driver", () => {
+    const fixture = setup({}, Schema.Unknown, {}, () => "Blocked by policy");
+    return Effect.gen(function* () {
+      yield* Deferred.succeed(fixture.gate, undefined);
+      const { registry, mutator } = yield* fixture.makeGated;
+      yield* mutator.reconcile({ ...fixture.configMap });
+      yield* mutator.reloadSecrets();
+      expect((yield* registry.listUnavailable)[0]?.unavailableReason).toBe("Blocked by policy");
+      expect(fixture.reads).toEqual([]);
+      expect(fixture.invalidated).toEqual([]);
+      expect(fixture.created).toEqual([]);
     });
   });
 

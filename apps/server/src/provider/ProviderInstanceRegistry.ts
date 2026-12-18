@@ -249,9 +249,10 @@ type BlockedReason = (driver: ProviderDriverKind) => string | undefined;
 const isEntryEnabled = Effect.fn("ProviderInstanceRegistry.isEntryEnabled")(function* <R>(
   driversById: ReadonlyMap<ProviderDriverKind, AnyProviderDriver<R>>,
   entry: ProviderInstanceConfig,
+  blockedReason: BlockedReason,
 ) {
   const driver = driversById.get(entry.driver);
-  if (!driver) return false;
+  if (!driver || blockedReason(entry.driver) !== undefined) return false;
   const decoder = Schema.decodeUnknownEffect(driver.configSchema);
   const decoded = yield* decoder(entry.config ?? driver.defaultConfig()).pipe(Effect.option);
   return Option.isSome(decoded) && resolveEntryEnabled(entry, decoded.value);
@@ -489,7 +490,7 @@ const makeReconcile = <R>(input: {
           return kept ||
             carried.has(instanceId) ||
             parkedSnapshot(instanceId, entry) !== undefined ||
-            !(yield* isEntryEnabled(driversById, entry))
+            !(yield* isEntryEnabled(driversById, entry, blockedReason))
             ? []
             : secretReferencesOf(driversById, entry);
         }),
@@ -624,10 +625,11 @@ export const makeProviderInstanceRegistry = Effect.fn(
   yield* Effect.addFinalizer(() => PubSub.shutdown(changes));
 
   const state: RegistryState = { entries, unavailable, secretsUnreadable, changes };
+  const blockedReason = input.blockedReason ?? (() => undefined);
   const reconcileWithR = makeReconcile({
     state,
     driversById,
-    blockedReason: input.blockedReason ?? (() => undefined),
+    blockedReason,
     parentScope,
   });
   const configMapRef = yield* Ref.make(input.configMap);
@@ -652,7 +654,7 @@ export const makeProviderInstanceRegistry = Effect.fn(
       const configMap = yield* Ref.get(configMapRef);
       const targets = yield* Effect.filter(Object.entries(configMap), ([rawInstanceId, entry]) =>
         select(rawInstanceId, entry) && secretReferencesOf(driversById, entry).length > 0
-          ? isEntryEnabled(driversById, entry)
+          ? isEntryEnabled(driversById, entry, blockedReason)
           : Effect.succeed(false),
       );
       if (targets.length === 0) return [];
@@ -741,7 +743,7 @@ export const makeProviderInstanceRegistry = Effect.fn(
   );
   const startupReferences = yield* Effect.filter(Object.entries(input.configMap), ([, entry]) =>
     secretReferencesOf(driversById, entry).length > 0
-      ? isEntryEnabled(driversById, entry)
+      ? isEntryEnabled(driversById, entry, blockedReason)
       : Effect.succeed(false),
   ).pipe(
     Effect.map((targets) => targets.flatMap(([, entry]) => secretReferencesOf(driversById, entry))),
