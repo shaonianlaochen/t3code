@@ -8,7 +8,14 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { Failure } from "../config.ts";
 import type { Claim } from "./search.ts";
 
-import { projectLoss, fingerprint, references, type Dependency, type Citation } from "./loss.ts";
+import {
+  projectIsolation,
+  projectLoss,
+  fingerprint,
+  references,
+  type Dependency,
+  type Citation,
+} from "./loss.ts";
 import { subject } from "./provenance.ts";
 import { factKey, containsTerm, matchesDigest, lineage, type Aliases } from "./identity.ts";
 
@@ -187,11 +194,7 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     ((c.kind === "style" || c.kind === "interest") &&
       [c.value, quote, basis ?? ""].some((t) => mentions(scope, t)));
 
-  const plan = Effect.fn("Memory.plan")(function* (
-    scope: string,
-    stale: Set<string>,
-    partial: Set<string>,
-  ) {
+  const graph = Effect.fn("Memory.evidenceGraph")(function* (scope: string) {
     const rows = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope}`;
     const evidence = yield* citations(scope);
     const bound = yield* sql<{
@@ -203,10 +206,18 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
         ([id, list]) => [id, new Set(list.map((b) => b.hash))] as const,
       ),
     );
+    return { rows, evidence, approvals, deps: yield* dependencies(scope) };
+  });
+  const plan = Effect.fn("Memory.plan")(function* (
+    scope: string,
+    stale: Set<string>,
+    partial: Set<string>,
+  ) {
+    const { rows, evidence, approvals, deps } = yield* graph(scope);
     const loss = projectLoss(
       rows,
       evidence,
-      yield* dependencies(scope),
+      deps,
       approvals,
       stale,
       partial,
@@ -284,17 +295,49 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     }
     return loss;
   });
+  const isolate = Effect.fn("Memory.isolate")(function* (scope: string) {
+    yield* sql`UPDATE claims SET state=CASE WHEN state='retired' THEN state ELSE 'disputed' END,isolation='missing_source'
+      WHERE scope=${scope} AND state IN ('active','proposed','approved','observed','retired')
+      AND isolation IS NULL AND NOT EXISTS
+      (SELECT 1 FROM evidence WHERE claim=claims.id AND request<>'')`;
+    const [needed] = yield* sql`SELECT 1 FROM claims WHERE scope=${scope}
+      AND (isolation IS NOT NULL OR origin='feedback') LIMIT 1`;
+    if (!needed) return;
+    const { rows, evidence, approvals, deps } = yield* graph(scope);
+    const { isolated, tags, unknown } = projectIsolation(rows, evidence, deps, approvals, (k) =>
+      tag(scope, k),
+    );
+    const direct = new Set(deps.filter((d) => d.tag === unknown).map((d) => d.claim));
+    for (const id of isolated) {
+      const reason = direct.has(id) ? "ambiguous_legacy_style" : "isolated_dependency";
+      yield* sql`UPDATE claims SET isolation=coalesce(isolation,${reason}),
+        state=CASE WHEN state IN ('rolled_back','retired') THEN state ELSE 'disputed' END
+        WHERE scope=${scope} AND id=${id} AND (isolation IS NULL OR state IN ('active','proposed','approved','observed'))`;
+    }
+    // Block historical replies and their pending reflection without deleting
+    // the transcript, the revision, or the evidence used to justify it.
+    for (const hash of tags) {
+      yield* sql`INSERT INTO context_fences SELECT tag,max(seq) FROM turn_links WHERE tag=${hash} GROUP BY tag
+        ON CONFLICT(tag) DO UPDATE SET through_seq=max(through_seq,excluded.through_seq)`;
+      yield* sql`INSERT OR IGNORE INTO reflection_denials
+        SELECT j.seq,j.scope,'isolated_dependency' FROM dream_jobs j JOIN turn_links l USING(seq)
+        WHERE j.scope=${scope} AND l.tag=${hash}`;
+    }
+  });
+  const checkFeedback = Effect.fn("Memory.checkFeedback")(function* (scope: string, id: string) {
+    const [linked] = yield* sql`SELECT 1 FROM memory_dependencies d JOIN claims c ON c.id=d.claim
+      WHERE d.scope=${scope} AND d.claim=${id} AND c.state IN ('observed','proposed')
+      AND EXISTS (SELECT 1 FROM claims WHERE scope=${scope} AND isolation IS NOT NULL) LIMIT 1`;
+    if (linked) yield* isolate(scope);
+  });
   // Both 0.2.3 and 0.2.4 wrote schema 5. Inspect actual field tags,
   // including imported snapshots, rather than guessing from the version.
-  const migrate = Effect.fn("Memory.migrate")(function* (
+  const mapLegacy = Effect.fn("Memory.mapLegacy")(function* (
     scope: string,
     live: boolean,
     stale: Set<string>,
   ) {
     const field = tag(scope, "表达方式");
-    yield* sql`UPDATE claims SET state='disputed',isolation='missing_source'
-      WHERE scope=${scope} AND state IN ('active','proposed','approved') AND NOT EXISTS
-      (SELECT 1 FROM evidence WHERE claim=claims.id AND request<>'')`;
     const styles = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} AND kind='style'`;
     const [linked] = yield* sql`SELECT 1 FROM turn_links WHERE tag=${field}
       UNION ALL SELECT 1 FROM memory_dependencies WHERE scope=${scope} AND tag=${field}
@@ -324,17 +367,16 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     } else {
       // Keep ambiguous edges out of recall. Record all possible owners on
       // those edges only, so a later erase still reaches their dependents.
+      const unknown = tag(scope, "legacy:ambiguous-style");
       const tags = [...owners];
       const impacted = yield* sql<{
         id: string;
       }>`SELECT DISTINCT claim id FROM memory_dependencies WHERE scope=${scope} AND tag=${field}
         UNION SELECT claim FROM evidence WHERE scope=${scope} AND instr(ref_tags,${field})>0`;
       for (const { id } of impacted) {
-        yield* sql`UPDATE claims SET isolation='ambiguous_legacy_style',state='disputed' WHERE id=${id}`;
-        for (const hash of tags)
+        for (const hash of [...tags, unknown])
           yield* sql`INSERT OR IGNORE INTO memory_dependencies VALUES(${scope},${id},${hash})`;
       }
-      const unknown = tag(scope, "legacy:ambiguous-style");
       if (!stale.has(field)) {
         yield* sql`DELETE FROM memory_dependencies WHERE tag=${field} AND scope=${scope}`;
         yield* sql`UPDATE evidence SET ref_tags=replace(ref_tags,${field},${[...tags, unknown].join(",")})
@@ -358,7 +400,8 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     const scopes = yield* sql<{
       scope: string;
     }>`SELECT scope FROM claims UNION SELECT persona ->> '$.id' scope FROM conversations`;
-    for (const { scope } of scopes) yield* sql.withTransaction(migrate(scope, true, blocked));
+    for (const { scope } of scopes)
+      yield* sql.withTransaction(Effect.andThen(mapLegacy(scope, true, blocked), isolate(scope)));
   }
   const apply = Effect.fn("Memory.apply")(function* (entry: Entry, index: number) {
     const scope = entry.scope;
@@ -568,8 +611,9 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
           .some((e) => e.scope === scope && hashes(e).includes(tag(scope, "表达方式")))
       )
         for (const c of claims) if (c.kind === "style") stale.add(tag(scope, factKey(c)));
-      yield* migrate(scope, false, stale);
+      yield* mapLegacy(scope, false, stale);
     }
+    yield* isolate(scope);
     if (stale.size || partial.size) {
       const loss = yield* reconcile(scope, stale, partial, false);
       if (legacyErasure) {
@@ -591,6 +635,7 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
   return {
     record,
     reconcile,
+    checkFeedback,
     tag,
     blocked,
     forgotten,

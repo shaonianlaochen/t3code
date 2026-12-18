@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/personal-assistant-harness",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "bin": {
     "assistant-harness": "./dist/bin.mjs"

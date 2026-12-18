@@ -12,6 +12,7 @@ export interface Claim {
   value: string;
   origin: string;
   state: string;
+  isolation?: string | null;
   prior: string | null;
   created: string;
   ended: string | null;
@@ -105,7 +106,7 @@ export function makeIndex(sql: SqlClient.SqlClient, lexicon: Map<string, string[
   const add = Effect.fn("Recall.add")(function* (id: string) {
     const [row] = yield* sql<
       Claim & { rowid: number }
-    >`SELECT rowid,* FROM claims WHERE id=${id} AND state='active'`;
+    >`SELECT rowid,* FROM claims WHERE id=${id} AND state='active' AND isolation IS NULL`;
     if (!row) return;
     const { words, concepts } = features(row.slot.split("·")[0] + " " + row.value, lexicon);
     yield* sql`INSERT OR REPLACE INTO recall(rowid,words,concepts) VALUES(${row.rowid},${words.join(" ")},${concepts.join(" ")})`;
@@ -133,7 +134,7 @@ export function makeIndex(sql: SqlClient.SqlClient, lexicon: Map<string, string[
           row_number() OVER (PARTITION BY c.kind,rtrim(c.slot,'0123456789'),c.value
             ORDER BY recall.rank,c.created DESC,c.rowid DESC) AS occurrence
         FROM recall JOIN claims c ON c.rowid=recall.rowid WHERE recall MATCH ${filter}
-          AND c.scope=${scope} AND c.state='active'
+          AND c.scope=${scope} AND c.state='active' AND c.isolation IS NULL
       ) SELECT id,scope,kind,slot,value,origin,state,prior,created,ended,concepts,days
         FROM candidates WHERE occurrence=1 ORDER BY ${order},rid DESC LIMIT 64`;
     };

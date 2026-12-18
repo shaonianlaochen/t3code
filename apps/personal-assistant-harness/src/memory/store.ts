@@ -190,6 +190,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
         WHERE claim=${id} AND conversation=${source.conversation_id} AND request=${source.request_id}`;
       yield* sql`INSERT OR IGNORE INTO memory_dependencies SELECT ${scope},${id},tag FROM turn_links
         WHERE seq=${source.seq} AND tag!=${tag} AND tag!=${sharedContext} AND tag NOT LIKE 'pending:%'`;
+      yield* vault.checkFeedback(scope, id);
       const proposed =
         yield* sql`UPDATE claims SET state='proposed' WHERE id=${id} AND state='observed'
     AND (SELECT count(*) FROM evidence WHERE claim=${id})>=2 RETURNING id`;
@@ -213,7 +214,8 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
   const next = Effect.fn("Memory.next")(function* (requested?: number) {
     yield* vault.guard;
     const [source] =
-      yield* sql<Source>`SELECT t.*,c.persona ->> '$.id' scope,c.provider,c.model,c.effort,
+      yield* sql<Source>`SELECT t.seq,t.user_text,t.created_at,t.conversation_id,t.request_id,
+       CASE WHEN NOT EXISTS (SELECT 1 FROM reflection_denials WHERE seq=t.seq AND reason='isolated_dependency') THEN t.assistant_text END assistant_text,c.persona ->> '$.id' scope,c.provider,c.model,c.effort,
        EXISTS(SELECT 1 FROM analysis_jobs a WHERE a.seq=t.seq) remote
        FROM dream_jobs j JOIN turns t ON j.seq=t.seq JOIN conversations c ON c.id=t.conversation_id
        WHERE ${requested === undefined ? sql`1` : sql`j.seq=${requested}`} AND t.state='completed' AND (t.error IS NULL OR (t.error='forgotten' AND t.user_text<>'')) ORDER BY j.seq LIMIT 1`;
@@ -369,7 +371,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
     if (action === "approved" && old)
       yield* sql`UPDATE claims SET state='retired',ended=CURRENT_TIMESTAMP WHERE id=${old.id}`;
     if (action === "rolled_back" && c.prior)
-      yield* sql`UPDATE claims SET state='approved',ended=NULL WHERE id=${c.prior} AND scope=${scope} AND state='retired'
+      yield* sql`UPDATE claims SET state='approved',ended=NULL WHERE id=${c.prior} AND scope=${scope} AND state='retired' AND isolation IS NULL
         AND EXISTS(SELECT 1 FROM revisions WHERE claim=claims.id AND action='approved' AND expires>CURRENT_TIMESTAMP)`;
     yield* sql`UPDATE claims SET state=${action},prior=${action === "approved" ? (old?.id ?? null) : c.prior},ended=CASE WHEN ${action}='rolled_back' THEN CURRENT_TIMESTAMP END WHERE id=${c.id}`;
     const next = uuid();
@@ -440,7 +442,7 @@ export const makeMemoryStore = Effect.fn("Memory.make")(function* (
     const hits = yield* index.search(scope, q);
     const changes =
       yield* sql<Claim>`SELECT c.* FROM claims c JOIN revisions r ON r.claim=c.id WHERE c.scope=${scope}
-    AND c.state='approved' AND r.action='approved' AND r.expires>CURRENT_TIMESTAMP ORDER BY r.rowid DESC LIMIT 4`;
+    AND c.state='approved' AND c.isolation IS NULL AND r.action='approved' AND r.expires>CURRENT_TIMESTAMP ORDER BY r.rowid DESC LIMIT 4`;
     for (const item of [...hits, ...changes]) yield* link(seq, scope, factKey(item));
     if (hits.length || changes.length)
       yield* sql`INSERT OR IGNORE INTO turn_links VALUES(${seq},${sharedContext})`;

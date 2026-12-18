@@ -2365,3 +2365,152 @@ effectIt.layer(NodeServices.layer)("M2 ordered evidence", (it) => {
     }),
   );
 });
+
+effectIt.layer(NodeServices.layer)("M2 dependency isolation", (it) => {
+  it.effect(
+    "suspends dependent approvals and their history without erasing independent support",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture,
+          cold = yield* fixture;
+        const fs = yield* FileSystem.FileSystem;
+        const inputs: string[] = [];
+        const options = {
+          config: analysisConfig,
+          fetch: (async (url, init) => {
+            const result = await fixtureAnalysis(url, init);
+            if (result) return result;
+            inputs.push(JSON.stringify((await new Request(url, init).json()).input));
+            return Response.json(completion);
+          }) satisfies typeof fetch,
+        };
+        const c = yield* start(dir, options);
+        const say = Effect.fn(function* (chat: string, text: string) {
+          yield* c.send(chat, text);
+          yield* c.call(base + "dream", {});
+        });
+        const approve = Effect.fn(function* (value: string) {
+          const p = ((yield* c.call(base + "revisions")).data as Item[]).find(
+            (r) => r.value === value,
+          )!;
+          expect((yield* c.call(base + "revisions/" + p.id + "/approve", {})).status).toBe(200);
+        });
+        for (const t of ["我喜欢和你聊篆刻", "我们可以多聊篆刻"]) yield* say(yield* c.create(), t);
+        yield* approve("篆刻");
+        const city = yield* c.create();
+        yield* say(city, "我住在嘉兴");
+        yield* say(city, "我喜欢你用类比回答");
+        yield* say(yield* c.create(), "请继续用类比回答");
+        yield* approve("类比");
+        for (const t of ["我喜欢和你聊水彩", "我们可以多聊水彩"]) yield* say(yield* c.create(), t);
+        yield* approve("水彩");
+        yield* say(yield* c.create(), "以后多聊篆刻");
+        const history = yield* c.create();
+        yield* say(history, "桥下的波纹");
+        expect(inputs.at(-1)).toContain("水彩");
+        const before = (yield* c.call(base + "export")).data as {
+          revisions: unknown[];
+          watermark: number;
+        };
+        yield* c.close;
+        const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
+        try {
+          expect(
+            db
+              .prepare("DELETE FROM evidence WHERE claim IN (SELECT id FROM claims WHERE value=?)")
+              .run("嘉兴").changes,
+          ).toBe(1);
+        } finally {
+          db.close();
+        }
+        const live = yield* start(dir, options);
+        const inspect = Effect.fn(function* (client: typeof c, chat: string) {
+          expect((yield* client.call(base + "search", query("嘉兴"))).data).toEqual([]);
+          expect((yield* client.call(memories)).data).toMatchObject([
+            { value: "篆刻", state: "approved" },
+            { value: "嘉兴", state: "disputed", isolation: "missing_source" },
+            { value: "类比", state: "disputed", isolation: "isolated_dependency" },
+            { value: "水彩", state: "disputed", isolation: "isolated_dependency" },
+          ]);
+          const data = (yield* client.call(base + "export")).data as {
+            revisions: unknown[];
+            watermark: number;
+            evidence: unknown[];
+          };
+          expect(data.revisions).toEqual(before.revisions);
+          expect(data.watermark).toBe(before.watermark);
+          expect(data.evidence).toHaveLength(7);
+          yield* client.send(chat, "再说说吧");
+          expect(inputs.at(-1)).toContain("篆刻");
+          expect(inputs.at(-1)).not.toMatch(/嘉兴|类比|水彩|桥下的波纹/);
+        });
+        yield* inspect(live, history);
+        const snap = (yield* live.call(base + "backups", {})).data as { id: string; head: string };
+        yield* live.close;
+        yield* fs.copy(dir + "/memory-vault", cold + "/memory-vault");
+        const restored = yield* start(cold, options);
+        expect(
+          (yield* restored.call(base + "restores", { id: snap.id, head: snap.head, confirm: true }))
+            .status,
+        ).toBe(200);
+        yield* inspect(restored, yield* restored.create());
+        const [kept, target] = (yield* restored.call(memories)).data as Item[];
+        expect(
+          (yield* restored.call(memories + "/" + target!.id, undefined, {}, undefined, "DELETE"))
+            .status,
+        ).toBe(200);
+        expect((yield* restored.call(memories + "/" + kept!.id + "/sources")).data).toHaveLength(2);
+        expect((yield* restored.call(memories)).data).toMatchObject([
+          { value: "篆刻", state: "approved" },
+          { value: "类比", state: "disputed" },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "does not use later feedback to replace missing approval support or authorize new dependents",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture;
+        const c = yield* start(dir, { config: mock });
+        for (const t of ["我喜欢和你聊篆书", "我们可以多聊篆书"])
+          yield* c.send(yield* c.create(), t);
+        yield* c.call(base + "dream", {});
+        const [first] = (yield* c.call(base + "revisions")).data as Item[];
+        yield* c.call(base + "revisions/" + first!.id + "/approve", {});
+        yield* c.send(yield* c.create(), "以后多聊篆书");
+        yield* c.call(base + "dream", {});
+        expect((yield* c.call(memories)).data).toMatchObject([{ state: "approved" }]);
+        yield* c.close;
+        const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
+        try {
+          expect(
+            db.prepare("DELETE FROM evidence WHERE rowid=(SELECT min(rowid) FROM evidence)").run()
+              .changes,
+          ).toBe(1);
+        } finally {
+          db.close();
+        }
+        const after = yield* start(dir, { config: mock });
+        const [held] = (yield* after.call(memories)).data as Item[];
+        expect(held).toMatchObject({ state: "disputed" });
+        expect((yield* after.call(memories + "/" + held!.id + "/sources")).data).toHaveLength(2);
+        const chat = yield* after.create();
+        for (const t of ["以后多聊篆书", "我喜欢和你聊油画", "我们可以多聊油画"]) {
+          yield* after.send(chat, t);
+          yield* after.call(base + "dream", {});
+        }
+        const data = (yield* after.call(base + "export")).data as {
+          claims: Item[];
+          evidence: { claim: string; ref_tags: string }[];
+        };
+        const dependent = data.claims.find((r) => r.value === "油画")!;
+        const refs = data.evidence.filter((e) => e.claim === dependent.id);
+        expect(refs).toHaveLength(2);
+        expect(refs[0]?.ref_tags).toBeTruthy();
+        expect(refs[1]?.ref_tags).toBe("");
+        expect(dependent).toMatchObject({ state: "disputed", isolation: "isolated_dependency" });
+        expect((yield* after.call(base + "revisions")).data).toHaveLength(2);
+      }),
+  );
+});

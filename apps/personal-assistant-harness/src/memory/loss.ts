@@ -69,6 +69,41 @@ export function projectLoss(
     tainted.add(tag(factKey(c)));
     for (const text of spellings(c.slot, c.value, aliases)) terms.add(text);
   }
+  const loss = propagate(rows, evidence, deps, approvals, tag, tainted, removed, {
+    rejected,
+    forbidden: (text) => mentions(text) || containsTerm(text, terms),
+  });
+  return { keys, removed, terms, ...loss };
+}
+
+// Quarantine follows evidence edges only. Never seed it into destructive
+// lineage or use its text to identify other records for erasure.
+export function projectIsolation(
+  rows: readonly Claim[],
+  evidence: readonly Citation[],
+  deps: readonly Dependency[],
+  approvals: ReadonlyMap<string, ReadonlySet<string>>,
+  tag: Tag,
+) {
+  const unknown = tag("legacy:ambiguous-style");
+  const roots = rows.filter((c) => c.isolation);
+  const tags = new Set([unknown, ...roots.map((c) => tag(factKey(c)))]);
+  const isolated = new Set(roots.map((c) => c.id));
+  const { revoked } = propagate(rows, evidence, deps, approvals, tag, tags, isolated);
+  for (const id of revoked) isolated.add(id);
+  return { isolated, tags, unknown };
+}
+
+function propagate(
+  rows: readonly Claim[],
+  evidence: readonly Citation[],
+  deps: readonly Dependency[],
+  approvals: ReadonlyMap<string, ReadonlySet<string>>,
+  tag: Tag,
+  tainted: Set<string>,
+  removed: Set<string>,
+  erase?: { rejected: ReadonlySet<string>; forbidden: (text: string) => boolean },
+) {
   const byClaim = Map.groupBy(evidence, (e) => e.claim);
   const legacy = Map.groupBy(deps, (d) => d.claim);
   const partial = new Set<string>();
@@ -79,37 +114,32 @@ export function projectLoss(
   while (again) {
     again = false;
     for (const c of rows) {
-      if (removed.has(c.id) || (c.origin !== "feedback" && !rejected.size)) continue;
+      if (removed.has(c.id) || (c.origin !== "feedback" && !erase?.rejected.size)) continue;
       const sources = byClaim.get(c.id) ?? [];
       const lost = sources.filter((e) => {
-        if (c.origin !== "feedback") return rejected.has(tag(fingerprint(e)));
+        if (erase?.rejected.has(tag(fingerprint(e)))) return true;
+        if (c.origin !== "feedback") return false;
         const refs = e.ref_tags?.split(",") ?? legacy.get(c.id)?.map((d) => d.tag) ?? [];
         return (
-          rejected.has(tag(fingerprint(e))) ||
           refs.some((t) => tainted.has(t)) ||
-          mentions(e.quote) ||
-          mentions(e.basis ?? "") ||
-          containsTerm(e.quote, terms) ||
-          containsTerm(e.basis ?? "", terms)
+          erase?.forbidden(e.quote) ||
+          erase?.forbidden(e.basis ?? "")
         );
       });
-      if (c.origin !== "feedback" && !lost.length) continue;
+      const support = approvals.get(c.id);
       const all =
-        lost.length === sources.length ||
-        (c.origin === "feedback" && (mentions(c.value) || containsTerm(c.value, terms)));
-      if (!lost.length && !all) continue;
+        (sources.length > 0 && lost.length === sources.length) ||
+        (c.origin === "feedback" && erase?.forbidden(c.value));
+      if (!lost.length && !all && (erase || !support?.size)) continue;
       if (all) removed.add(c.id);
       for (const e of all ? sources : lost) partial.add(tag(fingerprint(e)));
       if (c.origin !== "feedback" && !all) continue;
-      const support = approvals.get(c.id);
-      if (
-        !all &&
-        support?.size &&
-        [...support].every((hash) =>
-          sources.some((e) => tag(fingerprint(e)) === hash && !partial.has(hash)),
-        )
-      )
-        continue;
+      if (!all && support?.size) {
+        const intact = new Set(
+          sources.map((e) => tag(fingerprint(e))).filter((h) => !partial.has(h)),
+        );
+        if ([...support].every((h) => intact.has(h))) continue;
+      }
       revoked.add(c.id);
       const key = tag(factKey(c));
       if (!tainted.has(key)) {
@@ -119,5 +149,5 @@ export function projectLoss(
       changed.add(key);
     }
   }
-  return { keys, removed, partial, terms, changed, revoked };
+  return { partial, changed, revoked };
 }
