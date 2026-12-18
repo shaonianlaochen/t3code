@@ -760,10 +760,10 @@ export const OpenCodeDriver: ProviderDriver<
         snapshot.auth.status === "unknown",
       initialSnapshot: (settings) =>
         makePendingOpenCodeProvider(settings.provider).pipe(
-          Effect.flatMap((pending) =>
-            settings.provider.enabled
-              ? Effect.succeed(pending)
-              : legacyUsageLimits.pipe(Effect.map((usageLimits) => ({ ...pending, usageLimits }))),
+          Effect.filterOrElse(
+            () => settings.provider.enabled,
+            (pending) =>
+              legacyUsageLimits.pipe(Effect.map((usageLimits) => ({ ...pending, usageLimits }))),
           ),
           Effect.map(stampIdentity),
         ),
