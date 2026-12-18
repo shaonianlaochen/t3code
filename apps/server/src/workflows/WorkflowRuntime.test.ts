@@ -1,3 +1,4 @@
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -17,6 +18,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { deriveServerPaths } from "../config.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import WorkflowsMigration from "../persistence/Migrations/110_Workflows.ts";
 import WorkflowSkippedRunsMigration from "../persistence/Migrations/113_WorkflowSkippedRuns.ts";
 import WorkflowRunTagsMigration from "../persistence/Migrations/115_WorkflowRunTags.ts";
@@ -567,4 +570,56 @@ it.effect(
         assert.equal(freed.result, "go on");
       }).pipe(Effect.scoped, Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("binds a workflow to the server profile, independent of the definitions folder", () =>
+  Effect.gen(function* () {
+    const { at, fileSystem, directory } = yield* setup();
+    const settings = yield* ServerSettingsService;
+    const dev = new URL("http://localhost/");
+    for (const explicit of [false, true]) {
+      const paths = yield* deriveServerPaths(directory, dev, { baseDirIsExplicit: explicit });
+      const profile = WorkflowRuntime.workflowProfile(paths.stateDir, settings);
+      const expected = yield* profile;
+      assert.isNotNull(expected);
+      assert.strictEqual(expected?.stateDir, at(explicit ? "userdata" : "dev"));
+      assert.deepStrictEqual(Object.keys(expected!).sort(), [
+        "distributionId",
+        "enabledProviders",
+        "stateDir",
+      ]);
+      assert.isTrue(expected!.enabledProviders.includes("visible"));
+      assert.isFalse(expected!.enabledProviders.includes("off"));
+      yield* fileSystem.writeFileString(
+        at("profile.ts"),
+        'if (!T3.runtimeProfile) throw Error("missing profile");\n' + greet("ok"),
+      );
+      const found = yield* WorkflowRuntime.loadDefinitions(
+        at("profile.ts"),
+        explicit ? 111 : 112,
+        undefined,
+        profile,
+      );
+      assert.strictEqual(found[0]?.name, "greet");
+    }
+  }).pipe(
+    Effect.provide(
+      ServerSettingsService.layerTest({
+        providerInstances: {
+          [ProviderInstanceId.make("visible")]: {
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+            config: {},
+          },
+          [ProviderInstanceId.make("off")]: {
+            driver: ProviderDriverKind.make("codex"),
+            enabled: false,
+            config: {},
+          },
+        },
+      }),
+    ),
+    Effect.provide(NodeServices.layer),
+    Effect.scoped,
+  ),
 );
