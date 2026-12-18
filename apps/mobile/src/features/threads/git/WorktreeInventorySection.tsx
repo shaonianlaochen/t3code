@@ -108,6 +108,7 @@ export function WorktreeInventorySection({
                   .filter(Boolean)
                   .join(" · ")}
                 onPress={() => {
+                  if (measure) result.refresh();
                   setSelected(item.path);
                   setMeasure(undefined);
                 }}

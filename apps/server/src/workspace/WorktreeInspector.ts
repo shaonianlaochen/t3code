@@ -72,6 +72,8 @@ const make = Effect.gen(function* () {
     new VcsRepositoryDetectionError({ operation, cwd: "", detail });
   const unavailable = () => failure("Worktree inventory unavailable. Refresh the project.");
   const same = (a: string, b: string) => path.relative(a, b) === "";
+  const taskKey = (location: string) =>
+    path.sep === "\\" ? path.resolve(location).toLowerCase() : path.resolve(location);
   const run = (cwd: string, args: readonly string[], stdin?: string) =>
     git
       .execute({
@@ -146,7 +148,8 @@ const make = Effect.gen(function* () {
       for (const folder of yield* folders.list.pipe(Effect.mapError(unavailable))) {
         for (const repo of folder.repositories) {
           if (folder.projectId !== project.id) protectedPaths.add(repo.worktreePath);
-          else if (same(repo.repositoryPath, cwd)) tasks.set(repo.worktreePath, folder.projectPath);
+          else if (same(repo.repositoryPath, cwd))
+            tasks.set(taskKey(repo.worktreePath), folder.projectPath);
         }
       }
       const truncated =
@@ -165,7 +168,7 @@ const make = Effect.gen(function* () {
                 ? yield* fs.realPath(tree.path).pipe(Effect.orElseSucceed(() => null))
                 : null;
             const accessible = actual !== null && same(actual, tree.path);
-            const task = tasks.get(tree.path);
+            const task = tasks.get(taskKey(tree.path));
             const matches = (location: string) =>
               same(location, tree.path) || (task !== undefined && same(location, task));
             const protectedTree = external.length > 2000 || [...protectedPaths].some(matches);

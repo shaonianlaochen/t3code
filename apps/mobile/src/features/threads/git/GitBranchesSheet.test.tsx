@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   refName: null as string | null,
   measurements: 0,
   repository: "" as string | undefined,
+  refresh: vi.fn(),
   opened: vi.fn(),
   branch: null as string | null,
   inputs: new Map<string, InputProps>(),
@@ -77,27 +78,34 @@ vi.mock("../../../state/query", () => ({
   useEnvironmentQuery: (atom: unknown) =>
     atom === null
       ? { data: null }
-      : atom === "inventory" || atom === "measured"
-        ? {
-            data: {
-              trees: [
-                {
-                  branch: "feature/usage",
-                  head: "head",
-                  path: "/other",
-                  accessible: true,
-                  threads: [{ title: atom === "measured" ? "Task B" : "Task A", id: "task" }],
-                },
-              ],
+      : atom === "status"
+        ? { data: { isRepo: false } }
+        : atom === "inventory" || atom === "measured"
+          ? {
+              refresh: state.refresh,
+              data: {
+                trees: [
+                  {
+                    branch: "feature/usage",
+                    head: "head",
+                    path: "/other",
+                    accessible: true,
+                    threads: [{ title: atom === "measured" ? "Task B" : "Task A", id: "task" }],
+                  },
+                ],
+              },
+            }
+          : {
+              data: state.refName === null ? undefined : { refName: state.refName },
             },
-          }
-        : {
-            data: state.refName === null ? undefined : { refName: state.refName },
-          },
 }));
 vi.mock("../../../state/use-thread-selection", () => ({
   useThreadSelection: () => ({
-    selectedThreadProject: { workspaceRoot: "/project", trackedFolders: [{ path: "/repo" }] },
+    selectedThreadProject: {
+      id: "repo",
+      workspaceRoot: "/project",
+      trackedFolders: [{ path: "/repo" }],
+    },
     selectedThread: { environmentId: "environment", projectId: "repo", branch: state.branch },
   }),
 }));
@@ -127,7 +135,9 @@ vi.mock("../../../state/use-selected-thread-git-actions", () => ({
     },
   }),
 }));
-vi.mock("../../../state/vcs", () => ({ vcsEnvironment: { branch: () => "branch" } }));
+vi.mock("../../../state/vcs", () => ({
+  vcsEnvironment: { branch: () => "branch", status: () => "status" },
+}));
 vi.mock("./gitSheetComponents", () => ({
   SheetActionButton: (props: ActionProps) => {
     state.actions.set(props.label, props);
@@ -135,10 +145,44 @@ vi.mock("./gitSheetComponents", () => ({
   },
 }));
 
+vi.mock("../../../components/ui/Dialog", () => ({}));
+vi.mock("../../../native/useOpenPullRequest", () => ({ useOpenPullRequest: () => vi.fn() }));
+vi.mock("../../../components/ui/RefreshControl", () => ({ RefreshControl: () => null }));
+vi.mock("../../../native/NativeScrollViewMarker", () => ({
+  NativeScrollView: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("../../../components/ui/AppBar", () => ({ AppBar: () => null }));
+vi.mock("../../../components/ui/ListRow", () => ({
+  ListRow: (props: ActionProps) => {
+    state.actions.set(props.label, props);
+    return null;
+  },
+}));
+vi.mock("../../../components/ui/listMetrics", () => ({ groupedListInsets: () => ({}) }));
+vi.mock("../../../components/ui/ScreenContent", () => ({
+  ScreenContent: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("../../../components/ui/SheetPane", () => ({
+  SheetPane: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("../../layout/workspace-inspector-sheet", async () => ({
+  InspectorSheetContext: (await import("react")).createContext(null),
+}));
+vi.mock("../../../state/filesystem", () => ({ filesystemEnvironment: {} }));
+vi.mock("../../../state/thread-repository-pins", () => ({ useThreadRepositoryPins: () => [] }));
+vi.mock("./ThreadRepositoryRows", () => ({ ThreadRepositoryRows: () => null }));
+vi.mock("../LinkedPullRequestList", () => ({ useLinkedPullRequestLines: () => [] }));
+vi.mock("../useLinkedPullRequestActions", () => ({
+  useLinkedPullRequestActions: () => ({ canLink: false }),
+}));
+import { GitOverviewSheet } from "./GitOverviewSheet";
 import { GitBranchesSheet } from "./GitBranchesSheet";
 
-function setup(branch: string | null = null) {
+function setup(branch: string | null = null, Sheet: typeof GitBranchesSheet = GitBranchesSheet) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  state.refresh.mockClear();
+  state.measurements = 0;
   state.refName = null;
   state.branch = branch;
   state.inputs.clear();
@@ -151,9 +195,7 @@ function setup(branch: string | null = null) {
   const render = () =>
     act(() => {
       root.render(
-        <GitBranchesSheet
-          route={{ params: { environmentId: "environment", threadId: "thread" } }}
-        />,
+        <Sheet route={{ params: { environmentId: "environment", threadId: "thread" } }} />,
       );
     });
   render();
@@ -229,8 +271,21 @@ it("reads worktree details only on demand and opens the linked task in its envir
   expect(state.measurements).toBeGreaterThan(0);
   expect(state.repository).toBe("/repo");
   screen.press("Task B");
+  screen.press("feature/usage");
+  expect(state.refresh).toHaveBeenCalledOnce();
   screen.press("/project");
   expect(state.repository).toBe("/project");
   expect(state.opened).toHaveBeenCalledWith({ environmentId: "environment", threadId: "task" });
+  expect(state.worktrees).toEqual([]);
+});
+
+it("opens the inspector from a plain project without enabling branch writes", () => {
+  using screen = setup(null, GitOverviewSheet);
+  expect(state.actions.get("Branches & worktrees")?.disabled).toBe(true);
+  screen.press("Inspect worktrees");
+  expect(state.repository).toBe("/repo");
+  screen.press("feature/usage");
+  screen.press("Measure files");
+  expect(state.actions.has("Task B")).toBe(true);
   expect(state.worktrees).toEqual([]);
 });

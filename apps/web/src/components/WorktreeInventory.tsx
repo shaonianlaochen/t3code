@@ -228,6 +228,7 @@ function InventoryList({
                     type="button"
                     aria-expanded={selected}
                     onClick={() => {
+                      if (measure) refresh();
                       setMeasure(undefined);
                       setExpanded(selected ? null : tree.path);
                     }}
