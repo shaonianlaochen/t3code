@@ -232,15 +232,7 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
       if (Number((yield* fileSystem.stat(finalPath)).size) !== receivedBytes) {
         return { ok: false, status: 409, detail: "Attachment already uploaded." };
       }
-      const hashes = yield* Effect.forEach([partPath, finalPath], (file) =>
-        fileSystem.stream(file).pipe(
-          Stream.runFold(
-            () => NodeCrypto.createHash("sha256"),
-            (hash, chunk) => hash.update(chunk),
-          ),
-          Effect.map((hash) => hash.digest("hex")),
-        ),
-      );
+      const hashes = yield* Effect.forEach([partPath, finalPath], fileDigest);
       if (hashes[0] !== hashes[1]) {
         return { ok: false, status: 409, detail: "Attachment already uploaded." };
       }
@@ -286,4 +278,15 @@ export const deletePendingAttachment = Effect.fn("AttachmentUpload.deletePending
   const fileSystem = yield* FileSystem.FileSystem;
   yield* fileSystem.remove(attachmentPath, { force: true }).pipe(Effect.orElseSucceed(() => {}));
   yield* fileSystem.remove(`${attachmentPath}.txt`, { force: true }).pipe(Effect.ignore);
+});
+
+export const fileDigest = Effect.fn("fileDigest")(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.stream(file).pipe(
+    Stream.runFold(
+      () => NodeCrypto.createHash("sha256"),
+      (hash, chunk) => hash.update(chunk),
+    ),
+    Effect.map((hash) => hash.digest("hex")),
+  );
 });

@@ -1,3 +1,6 @@
+import * as SqlMessageStorage from "effect/cluster/SqlMessageStorage";
+import * as SqlRunnerStorage from "effect/cluster/SqlRunnerStorage";
+import { migrateHistory } from "./migrate-history.ts";
 import { checkStateOwner } from "@t3tools/shared/distributionHome";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -654,5 +657,246 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
       ).pipe(Effect.flip);
       assert.equal(error._tag, "MigrateDevDbSharedHomeError");
     }),
+  );
+});
+
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("offline history", (it) => {
+  it.effect(
+    "retains history and committed WAL data without creating a live database or restoring old work",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const fixture = yield* createFixtureSource(path.join(root, "old"));
+        const source = path.join(root, "历史");
+        const target = path.join(root, "new");
+        const db = path.join(source, "statev2.sqlite");
+        yield* fs.makeDirectory(path.join(source, "attachments"), { recursive: true });
+        yield* fs.writeFileString(path.join(source, "attachments", "sample.txt"), "body");
+        yield* withDatabase(
+          fixture,
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* Layer.build(SqlMessageStorage.layerMigrations({})).pipe(Effect.scoped);
+            yield* Layer.build(SqlRunnerStorage.layerMigrations({})).pipe(Effect.scoped);
+            yield* sql`PRAGMA journal_mode=WAL`;
+            yield* sql`INSERT INTO workflow_runs(run_id,workflow,version,engine_tag,idempotency_key,title,status,started_at,updated_at) VALUES('old-job','job',1,'engine','once','old','waiting','1','2')`;
+            yield* sql`INSERT INTO orchestration_v2_projection_runtime_requests(runtime_request_id,thread_id,node_id,kind,status,created_at,payload_json) VALUES('pending','running-thread','n','approval','pending','1','{}')`;
+            yield* sql`INSERT INTO projection_thread_messages(message_id,thread_id,role,text,is_streaming,created_at,updated_at) VALUES('legacy','stopped-thread','user','lazy history',0,'1','1')`;
+            yield* sql`INSERT INTO orchestration_v2_legacy_imports(thread_id,source_updated_at,shell_imported_at) VALUES('stopped-thread','1','1')`;
+            yield* sql`INSERT INTO orchestration_v2_projection_messages(message_id,thread_id,role,streaming,created_at,updated_at,payload_json) VALUES
+        ('m1','running-thread','user',0,'1','1','{"text":"first example","attachments":[{"name":"test.txt","type":"file","id":"sample","sizeBytes":4,"mimeType":"text/plain"}]}'),
+        ('m2','running-thread','assistant',0,'2','2','{"text":"last answer"}')`;
+            yield* sql`UPDATE orchestration_v2_projection_threads SET provider_instance_id='offline-test' WHERE thread_id='running-thread'`;
+            yield* sql`INSERT INTO orchestration_v2_effect_outbox(effect_id,command_id,thread_id,effect_type,payload_json,status,attempt_count,available_at,created_at,updated_at)
+       VALUES ('fx','cmd','running-thread','resume','{}','pending',0,'0','0','0')`;
+            yield* sql`INSERT INTO workflow_hooks(hook_id,token) VALUES ('hook','synthetic-excluded-marker')`;
+            yield* fs.copyFile(fixture, db);
+            yield* fs.copyFile(fixture + "-wal", db + "-wal");
+          }),
+        );
+        const preview = yield* migrateHistory({ mode: "preview", source, target });
+        assert.isFalse(yield* fs.exists(target));
+        assert.isFalse(yield* fs.exists(db + "-shm"));
+        assert.isFalse(JSON.stringify(preview).includes("synthetic-excluded-marker"));
+        const request = { mode: "import", source, target, receipt: preview.receipt } as const;
+        const imported = yield* migrateHistory(request);
+        assert.strictEqual(imported.status, "imported");
+        const duplicate = yield* migrateHistory(request);
+        assert.strictEqual(duplicate.status, "already imported");
+        assert.strictEqual(duplicate.receipt, imported.receipt);
+        const archive = path.join(target, "history", "history.sqlite");
+        assert.isFalse(yield* fs.exists(path.join(target, "userdata", "statev2.sqlite")));
+        assert.isFalse(yield* fs.exists(path.join(target, "userdata", "settings.json")));
+        assert.strictEqual(
+          yield* fs.readFileString(path.join(target, "history", "attachments", "sample.txt")),
+          "body",
+        );
+        assert.isFalse(
+          new TextDecoder()
+            .decode(yield* fs.readFile(archive))
+            .includes("synthetic-excluded-marker"),
+        );
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          assert.lengthOf(yield* sql`SELECT 1 FROM history_activity`, 3);
+          assert.lengthOf(
+            yield* sql`SELECT 1 FROM projection_thread_messages WHERE text='lazy history'`,
+            1,
+          );
+          for (const name of [
+            "cluster_messages",
+            "cluster_runners",
+            "workflow_runs",
+            "auth_sessions",
+            "peer_environment_links",
+            "scheduled_tasks",
+            "scheduled_task_webhook_pending",
+            "workflow_hooks",
+            "orchestration_v2_effect_outbox",
+            "orchestration_v2_projection_provider_sessions",
+            "orchestration_v2_projection_runtime_requests",
+          ]) {
+            assert.lengthOf(yield* sql`SELECT 1 FROM ${sql(name)}`, 0);
+          }
+          assert.lengthOf(
+            yield* sql`SELECT 1 FROM orchestration_v2_projection_threads WHERE provider_instance_id='offline-test'`,
+            1,
+          );
+          assert.lengthOf(yield* sql`SELECT 1 FROM orchestration_v2_projection_threads`, 10);
+          assert.lengthOf(yield* sql`SELECT 1 FROM orchestration_events`, 10);
+          assert.lengthOf(
+            yield* sql`SELECT 1 FROM orchestration_v2_message_search WHERE orchestration_v2_message_search MATCH 'answer'`,
+            1,
+          );
+          assert.deepStrictEqual(
+            (yield* sql`SELECT json_extract(payload_json,'$.text') text FROM orchestration_v2_projection_messages ORDER BY created_at`).map(
+              (r) => r.text,
+            ),
+            ["first example", "last answer"],
+          );
+        }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: archive, readonly: true })));
+        const rollback = { mode: "rollback", target, receipt: imported.receipt } as const;
+        yield* fs.writeFileString(path.join(target, "extra"), "new write");
+        assert.isTrue(yield* Effect.isFailure(migrateHistory(rollback)));
+        yield* fs.remove(path.join(target, "extra"));
+        assert.strictEqual((yield* migrateHistory(rollback)).status, "rolled back");
+        assert.isFalse(yield* fs.exists(target));
+        assert.strictEqual(
+          (yield* migrateHistory({ mode: "preview", source, target })).receipt,
+          preview.receipt,
+        );
+      }),
+  );
+  it.effect(
+    "refuses shared roots, live sidecars, foreign schemas, missing files and stale receipts",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const db = yield* createFixtureSource(path.join(root, "original"));
+        const source = path.dirname(db);
+        const target = path.join(root, "next");
+        const request = { mode: "preview", source, target } as const;
+        const first = yield* migrateHistory(request);
+        for (const dir of [source, path.join(source, "child"), root]) {
+          assert.isTrue(yield* Effect.isFailure(migrateHistory({ ...request, target: dir })));
+        }
+        for (const suffix of ["-shm", "-journal", "-wal"]) {
+          yield* fs.writeFileString(db + suffix, "incomplete");
+          assert.isTrue(yield* Effect.isFailure(migrateHistory(request)));
+          yield* fs.remove(db + suffix);
+        }
+        const alias = path.join(root, "alias");
+        yield* fs.link(db, alias);
+        assert.isTrue(yield* Effect.isFailure(migrateHistory(request)));
+        yield* fs.remove(alias);
+        yield* withDatabase(
+          db,
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`INSERT INTO orchestration_v2_projection_messages(message_id,thread_id,role,streaming,created_at,updated_at,payload_json) VALUES
+        ('x','running-thread','user',0,'1','1','{"attachments":[{"name":"lost.txt","type":"file","id":"lost","sizeBytes":1,"mimeType":"text/plain"}]}')`;
+          }),
+        );
+        assert.isTrue(
+          yield* Effect.isFailure(
+            migrateHistory({ ...request, mode: "import", receipt: first.receipt }),
+          ),
+        );
+        assert.strictEqual(
+          (yield* Effect.flip(migrateHistory(request))).reason,
+          "missing, extra or changed attachment",
+        );
+        yield* withDatabase(
+          db,
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`DELETE FROM orchestration_v2_projection_messages`;
+            yield* sql`UPDATE orchestration_events SET payload_json='{"nested":{"api_key":"synthetic-excluded-marker"}}'`;
+          }),
+        );
+        const failed = yield* Effect.flip(migrateHistory(request));
+        assert.strictEqual(failed.reason, "sensitive history");
+        assert.isFalse(JSON.stringify(failed).includes("synthetic-excluded-marker"));
+        yield* withDatabase(
+          db,
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`UPDATE effect_sql_migrations SET name='DifferentHistory' WHERE migration_id=120`;
+          }),
+        );
+        assert.strictEqual((yield* Effect.flip(migrateHistory(request))).reason, "migrations");
+        yield* withDatabase(
+          db,
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`CREATE TABLE unexpected(id TEXT PRIMARY KEY)`;
+          }),
+        );
+        assert.strictEqual((yield* Effect.flip(migrateHistory(request))).reason, "schema");
+        assert.deepStrictEqual(yield* fs.readDirectory(root), ["original"]);
+      }),
+  );
+
+  it.effect(
+    "retries an interrupted publication, keeps identities distinct and preserves the whole rollback",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const db = yield* createFixtureSource(path.join(root, "source"));
+        const source = path.dirname(db);
+        const target = path.join(root, "one");
+        const preview = yield* migrateHistory({ mode: "preview", source, target });
+        const request = { mode: "import", source, target, receipt: preview.receipt } as const;
+        let reached = false;
+        const interrupted = yield* Effect.exit(
+          migrateHistory(request).pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              rename: (from, to) => {
+                if (to !== target) return fs.rename(from, to);
+                reached = true;
+                return Effect.interrupt;
+              },
+            }),
+          ),
+        );
+        assert.strictEqual(interrupted._tag, "Failure");
+        assert.isTrue(reached);
+        assert.deepStrictEqual(yield* fs.readDirectory(root), ["source"]);
+        const one = yield* migrateHistory(request);
+        const second = path.join(root, "two");
+        const two = yield* migrateHistory({ ...request, target: second });
+        const identity = (dir: string) =>
+          fs.readFileString(path.join(dir, "userdata", "environment-id"));
+        assert.notEqual(yield* identity(target), yield* identity(second));
+        assert.isTrue(
+          yield* Effect.isFailure(
+            migrateHistory({ mode: "rollback", target, receipt: two.receipt }),
+          ),
+        );
+        const before = yield* identity(target);
+        const rollback = yield* migrateHistory({ mode: "rollback", target, receipt: one.receipt });
+        if (!("backup" in rollback) || !rollback.backup) assert.fail("rollback missing");
+        const saved = path.join(root, rollback.backup, "preserved");
+        assert.strictEqual(yield* identity(saved), before);
+        assert.strictEqual(
+          (yield* migrateHistory({ ...request, target: saved })).receipt,
+          one.receipt,
+        );
+        yield* fs.writeFileString(path.join(second, "userdata", "settings.json"), "{}");
+        assert.isTrue(yield* Effect.isFailure(migrateHistory({ ...request, target: second })));
+        assert.isTrue(
+          yield* Effect.isFailure(
+            migrateHistory({ mode: "rollback", target: second, receipt: two.receipt }),
+          ),
+        );
+        assert.isTrue(yield* fs.exists(path.join(second, "userdata", "settings.json")));
+      }),
   );
 });
