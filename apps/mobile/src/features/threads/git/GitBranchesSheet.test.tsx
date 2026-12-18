@@ -179,7 +179,10 @@ vi.mock("../useLinkedPullRequestActions", () => ({
 import { GitOverviewSheet } from "./GitOverviewSheet";
 import { GitBranchesSheet } from "./GitBranchesSheet";
 
-function setup(branch: string | null = null, Sheet: typeof GitBranchesSheet = GitBranchesSheet) {
+function setup(
+  branch: string | null = null,
+  Sheet: typeof GitBranchesSheet | typeof GitOverviewSheet = GitBranchesSheet,
+) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   state.refresh.mockClear();
   state.measurements = 0;
@@ -271,6 +274,7 @@ it("reads worktree details only on demand and opens the linked task in its envir
   expect(state.measurements).toBeGreaterThan(0);
   expect(state.repository).toBe("/repo");
   screen.press("Task B");
+  screen.press("/repo");
   screen.press("feature/usage");
   expect(state.refresh).toHaveBeenCalledOnce();
   screen.press("/project");

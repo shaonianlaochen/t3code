@@ -74,6 +74,7 @@ export function WorktreeInventorySection({
               selected={repository === root}
               separated={index > 0}
               onPress={() => {
+                if (repository === root) return;
                 setChoice(root);
                 setSelected(null);
                 setMeasure(undefined);
