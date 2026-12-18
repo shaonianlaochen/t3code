@@ -5842,15 +5842,20 @@
   "469aae33a5a5bc74": "Locked",
   "1788a7c174b0b603": "Prunable",
   "cba07d9cccb5bc40": "Terminal open",
+  "47d97794f6c4bafa": "Protected by another or unknown binding.",
   "5f4f2131a5e12751": "No linked threads in this project. External use is unknown.",
   "7342bfc328008926": "Running",
   "9dad6db998848e83": "Scheduled",
   "90585f4150afc7b3": "Archived",
   "0e256197bcd87dae": "Measure files",
+  "9949ca60b6019b9d": "Shared Git objects",
   "47f57c99c9553903": "This checkout is unavailable.",
   "66140e65b44991ed": "Measurement unavailable. Refresh the worktree list.",
+  "16bd67266f2aa8ab": "Worktree files",
+  "1dc5027f9ca46697": "{free} free of {total}",
   "70dd6a8b3157d7e9": "Partial result",
   "79a6ec3b2af29afc": "Logical size {logical} · On disk {allocated}",
   "2056edca87f0c781": "Shared {shared} · Est. reclaimable {cache}",
-  "4f099720af8cb112": "Shared blocks are included in disk usage. Only verified, ignored Vite cache files count toward the estimate."
+  "42df5b4dc433c0c6": "Counted once for the repository.",
+  "5cd1348eebd9a7db": "Known external hard links are included in disk usage. Only ignored Vite cache files count toward the estimate."
 }

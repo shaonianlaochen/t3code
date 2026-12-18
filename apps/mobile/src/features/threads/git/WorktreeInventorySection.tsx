@@ -22,11 +22,16 @@ import { SheetActionButton } from "./gitSheetComponents";
 export function WorktreeInventorySection({
   environmentId,
   projectId,
+  repositories,
 }: {
   environmentId: EnvironmentId;
   projectId: ProjectId;
+  repositories: readonly string[];
 }) {
   const gt = useGT();
+  const [choice, setChoice] = useState<string | null>(null);
+  const repository = choice ?? repositories[0];
+  const input = repository ? { projectId, repository } : { projectId };
   const [visible, setVisible] = useState(false);
   const [measure, setMeasure] = useState<WorktreeInventoryInput["measure"]>();
   const [selected, setSelected] = useState<string | null>(null);
@@ -36,18 +41,18 @@ export function WorktreeInventorySection({
   const supported = config?.environment.capabilities.worktreeInventory && canRead && canList;
   const openThread = useReturnToThread();
   const result = useEnvironmentQuery(
-    supported && visible
-      ? reviewEnvironment.worktrees({ environmentId, input: { projectId } })
-      : null,
+    supported && visible ? reviewEnvironment.worktrees({ environmentId, input }) : null,
   );
   const details = useEnvironmentQuery(
     supported && visible && measure
-      ? reviewEnvironment.worktrees({ environmentId, input: { projectId, measure } })
+      ? reviewEnvironment.worktrees({ environmentId, input: { ...input, measure } })
       : null,
   );
   if (!supported) return null;
-  const tree = result.data?.trees.find((t) => t.path === selected);
-  const space = details.data?.space;
+  const measured = measure && !details.error && !details.isPending ? details.data : null;
+  const data = measured ?? result.data;
+  const tree = data?.trees.find((t) => t.path === selected);
+  const space = measured?.space;
   const show = (value: number | null) => (value === null ? gt("Unknown") : formatBytes(value));
   return (
     <>
@@ -60,19 +65,34 @@ export function WorktreeInventorySection({
           setSelected(null);
         }}
       />
+      {visible && repositories.length > 1 && (
+        <ListSection title={gt("Repository")}>
+          {repositories.map((root, index) => (
+            <ListChoiceRow
+              key={root}
+              label={root}
+              selected={repository === root}
+              separated={index > 0}
+              onPress={() => {
+                setChoice(root);
+                setSelected(null);
+                setMeasure(undefined);
+              }}
+            />
+          ))}
+        </ListSection>
+      )}
       {visible && (
         <ListSection
           title={gt("Worktree usage")}
-          footer={
-            result.data?.truncated ? gt("Showing a partial worktree or thread list.") : undefined
-          }
+          footer={data?.truncated ? gt("Showing a partial worktree or thread list.") : undefined}
         >
           {result.isPending || result.error ? (
             <AppText className="p-4">
               {result.isPending ? gt("Loading…") : gt("Cannot read worktrees for this repository.")}
             </AppText>
           ) : (
-            result.data?.trees.map((item, index) => (
+            data?.trees.map((item, index) => (
               <ListChoiceRow
                 key={item.path}
                 label={item.branch ?? gt("Detached HEAD")}
@@ -99,6 +119,7 @@ export function WorktreeInventorySection({
       {visible && tree && !result.error && !result.isPending && (
         <View className="gap-2 px-3">
           <AppText selectable>{tree.path}</AppText>
+          {tree.protected && <AppText>{gt("Protected by another or unknown binding.")}</AppText>}
           {tree.threads.length === 0 && (
             <AppText>{gt("No linked threads in this project. External use is unknown.")}</AppText>
           )}
@@ -118,24 +139,49 @@ export function WorktreeInventorySection({
             />
           ))}
           {tree.accessible ? (
-            <SheetActionButton
-              icon="folder"
-              label={details.isPending ? gt("Cancel") : gt("Measure files")}
-              onPress={() => {
-                if (details.isPending) setMeasure(undefined);
-                else if (measure) details.refresh();
-                else setMeasure({ path: tree.path, head: tree.head, common: false });
-              }}
-            />
+            <>
+              <SheetActionButton
+                icon="folder"
+                label={details.isPending ? gt("Cancel") : gt("Measure files")}
+                onPress={() => {
+                  if (details.isPending) setMeasure(undefined);
+                  else if (measure && !measure.common) details.refresh();
+                  else setMeasure({ path: tree.path, head: tree.head, common: false });
+                }}
+              />
+              {tree.main && !details.isPending && (
+                <SheetActionButton
+                  icon="folder"
+                  label={gt("Shared Git objects")}
+                  onPress={() => {
+                    if (measure?.common) details.refresh();
+                    else setMeasure({ path: tree.path, head: tree.head, common: true });
+                  }}
+                />
+              )}
+            </>
           ) : (
             <AppText>{gt("This checkout is unavailable.")}</AppText>
           )}
           {details.error ? (
             <AppText>{gt("Measurement unavailable. Refresh the worktree list.")}</AppText>
           ) : (
+            measured &&
             space &&
             !details.isPending && (
               <>
+                <AppText>
+                  {measure?.common ? gt("Shared Git objects") : gt("Worktree files")} ·{" "}
+                  {new Date(measured.measuredAt).toLocaleTimeString()}
+                </AppText>
+                {measured.volume && (
+                  <AppText>
+                    {gt("{free} free of {total}", {
+                      free: show(measured.volume.available),
+                      total: show(measured.volume.capacity),
+                    })}
+                  </AppText>
+                )}
                 {space.incomplete && <AppText>{gt("Partial result")}</AppText>}
                 <AppText>
                   {gt("Logical size {logical} · On disk {allocated}", {
@@ -150,9 +196,11 @@ export function WorktreeInventorySection({
                   })}
                 </AppText>
                 <AppText textRole="footnote">
-                  {gt(
-                    "Shared blocks are included in disk usage. Only verified, ignored Vite cache files count toward the estimate.",
-                  )}
+                  {measure?.common
+                    ? gt("Counted once for the repository.")
+                    : gt(
+                        "Known external hard links are included in disk usage. Only ignored Vite cache files count toward the estimate.",
+                      )}
                 </AppText>
               </>
             )

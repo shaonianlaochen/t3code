@@ -744,7 +744,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   T3_CONNECT_INCLUDED ? HeldHooksWaker.layer : Layer.empty,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
-  WorktreeInspector.layer,
+  WorktreeInspector.layer.pipe(Layer.provide(TaskFolderStore.layer)),
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),

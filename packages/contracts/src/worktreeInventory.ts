@@ -11,7 +11,7 @@ export const WorktreeInventoryInput = Schema.Struct({
 export type WorktreeInventoryInput = typeof WorktreeInventoryInput.Type;
 
 export const WorktreeSpace = Schema.Struct({
-  logical: Schema.Number,
+  logical: Schema.NullOr(Schema.Number),
   allocated: Schema.NullOr(Schema.Number),
   shared: Schema.NullOr(Schema.Number),
   cache: Schema.NullOr(Schema.Number),
@@ -39,6 +39,7 @@ export const WorktreeInventory = Schema.Struct({
       locked: Schema.Boolean,
       prunable: Schema.Boolean,
       accessible: Schema.Boolean,
+      protected: Schema.Boolean,
       terminal: Schema.NullOr(Schema.Boolean),
       threads: Schema.Array(
         Schema.Struct({

@@ -11,6 +11,7 @@ type ActionProps = { label: string; disabled: boolean; onPress: () => void };
 const state = vi.hoisted(() => ({
   refName: null as string | null,
   measurements: 0,
+  repository: "" as string | undefined,
   opened: vi.fn(),
   branch: null as string | null,
   inputs: new Map<string, InputProps>(),
@@ -62,8 +63,12 @@ vi.mock("../../../state/session", () => ({ useEnvironmentScope: () => true }));
 vi.mock("../thread-inspector-navigation", () => ({ useReturnToThread: () => state.opened }));
 vi.mock("../../../state/review", () => ({
   reviewEnvironment: {
-    worktrees: ({ input }: { input: { measure?: unknown } }) => {
-      if (input.measure) state.measurements++;
+    worktrees: ({ input }: { input: { measure?: unknown; repository?: string } }) => {
+      state.repository = input.repository;
+      if (input.measure) {
+        state.measurements++;
+        return "measured";
+      }
       return "inventory";
     },
   },
@@ -72,7 +77,7 @@ vi.mock("../../../state/query", () => ({
   useEnvironmentQuery: (atom: unknown) =>
     atom === null
       ? { data: null }
-      : atom === "inventory"
+      : atom === "inventory" || atom === "measured"
         ? {
             data: {
               trees: [
@@ -81,7 +86,7 @@ vi.mock("../../../state/query", () => ({
                   head: "head",
                   path: "/other",
                   accessible: true,
-                  threads: [{ title: "Task A", id: "task" }],
+                  threads: [{ title: atom === "measured" ? "Task B" : "Task A", id: "task" }],
                 },
               ],
             },
@@ -92,6 +97,7 @@ vi.mock("../../../state/query", () => ({
 }));
 vi.mock("../../../state/use-thread-selection", () => ({
   useThreadSelection: () => ({
+    selectedThreadProject: { workspaceRoot: "/project", trackedFolders: [{ path: "/repo" }] },
     selectedThread: { environmentId: "environment", projectId: "repo", branch: state.branch },
   }),
 }));
@@ -215,11 +221,16 @@ it.each(["Create worktree", "Create & checkout", "release/stable"])(
 it("reads worktree details only on demand and opens the linked task in its environment", () => {
   using screen = setup();
   screen.press("Inspect worktrees");
+  screen.press("/repo");
+  expect(state.repository).toBe("/repo");
   screen.press("feature/usage");
   expect(state.measurements).toBe(0);
   screen.press("Measure files");
   expect(state.measurements).toBeGreaterThan(0);
-  screen.press("Task A");
+  expect(state.repository).toBe("/repo");
+  screen.press("Task B");
+  screen.press("/project");
+  expect(state.repository).toBe("/project");
   expect(state.opened).toHaveBeenCalledWith({ environmentId: "environment", threadId: "task" });
   expect(state.worktrees).toEqual([]);
 });

@@ -19,6 +19,7 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
   let namesSize = 0;
   let allocated = 0;
   let logical = 0;
+  let counted = false;
   let reliable = true;
   let incomplete: WorktreeSpace["incomplete"] = null;
   const directories = [root];
@@ -69,6 +70,7 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
                 }
                 links.set(ino, { remaining: count - 1n, bytes });
               }
+              counted = true;
               logical += Number(stat.size);
               allocated += bytes;
               if (common || count !== 1n) return;
@@ -100,9 +102,9 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
   let shared = 0;
   for (const link of links.values()) if (link.remaining > 0n) shared += link.bytes;
   return {
-    logical,
-    allocated: reliable ? allocated : null,
-    shared: reliable ? (common ? allocated : shared) : null,
+    logical: incomplete && !counted ? null : logical,
+    allocated: reliable && (!incomplete || counted) ? allocated : null,
+    shared: reliable && !incomplete ? (common ? allocated : shared) : null,
     incomplete,
     candidates,
   };

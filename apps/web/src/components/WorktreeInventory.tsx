@@ -19,7 +19,7 @@ import { useState } from "react";
 
 import { formatBytes } from "../lib/formatBytes";
 import { useServerConfigs } from "../state/entities";
-import { useEnvironmentQuery } from "../state/query";
+import { useEnvironmentQuery, type EnvironmentQueryView } from "../state/query";
 import { reviewEnvironment } from "../state/review";
 import { useEnvironmentScope } from "../state/session";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -41,17 +41,18 @@ type Project = Pick<
 > & { environmentId: EnvironmentId };
 type Target = { environmentId: EnvironmentId; input: WorktreeInventoryInput };
 
-function SpaceDetails({ target, tree }: { target: Target; tree: Tree }) {
+function SpaceDetails({
+  tree,
+  query,
+  common,
+  setCommon,
+}: {
+  tree: Tree;
+  query: EnvironmentQueryView<Inventory>;
+  common: boolean | null;
+  setCommon: (common: boolean | null) => void;
+}) {
   const gt = useGT();
-  const [common, setCommon] = useState<boolean | null>(null);
-  const query = useEnvironmentQuery(
-    common === null
-      ? null
-      : reviewEnvironment.worktrees({
-          environmentId: target.environmentId,
-          input: { ...target.input, measure: { path: tree.path, head: tree.head, common } },
-        }),
-  );
   const space = query.data?.space;
   const show = (bytes: number | null) => (bytes === null ? gt("Unknown") : formatBytes(bytes));
   const reasons = {
@@ -136,7 +137,7 @@ function SpaceDetails({ target, tree }: { target: Target; tree: Tree }) {
                     {common
                       ? gt("Counted once for the repository.")
                       : gt(
-                          "Shared blocks are included in disk usage. Only verified, ignored Vite cache files count toward the estimate.",
+                          "Known external hard links are included in disk usage. Only ignored Vite cache files count toward the estimate.",
                         )}
                   </p>
                   {!common && space.cache === null && (
@@ -162,14 +163,29 @@ function InventoryList({
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState<string | null>(null);
-  const { data, error, isPending, refresh } = useEnvironmentQuery(
-    reviewEnvironment.worktrees(target),
+  const [measure, setMeasure] = useState<WorktreeInventoryInput["measure"]>();
+  const details = useEnvironmentQuery(
+    measure
+      ? reviewEnvironment.worktrees({
+          environmentId: target.environmentId,
+          input: { ...target.input, measure },
+        })
+      : null,
   );
+  const {
+    data: list,
+    error,
+    isPending,
+    refresh,
+  } = useEnvironmentQuery(reviewEnvironment.worktrees(target));
+  const measured = measure && !details.error && !details.isPending ? details.data : null;
+  const data = measured ?? list;
   const volume = data?.volume;
   return (
     <div className="space-y-3 text-sm">
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span role="status">
+          {measured ? gt("Selected volume") : gt("Repository volume")} ·{" "}
           {isPending
             ? gt("Loading…")
             : error
@@ -190,6 +206,7 @@ function InventoryList({
           aria-label={gt("Refresh worktrees")}
           disabled={isPending}
           onClick={() => {
+            setMeasure(undefined);
             setExpanded(null);
             refresh();
           }}
@@ -210,7 +227,10 @@ function InventoryList({
                   <button
                     type="button"
                     aria-expanded={selected}
-                    onClick={() => setExpanded(selected ? null : tree.path)}
+                    onClick={() => {
+                      setMeasure(undefined);
+                      setExpanded(selected ? null : tree.path);
+                    }}
                     className="flex w-full items-center gap-2 rounded-md py-3 text-left hover:bg-muted/50 focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {selected ? (
@@ -288,7 +308,19 @@ function InventoryList({
                           ))}
                         </ul>
                       )}
-                      <SpaceDetails target={target} tree={tree} />
+                      {tree.protected && <p>{gt("Protected by another or unknown binding.")}</p>}
+                      <SpaceDetails
+                        tree={tree}
+                        query={details}
+                        common={measure?.common ?? null}
+                        setCommon={(common) =>
+                          setMeasure(
+                            common === null
+                              ? undefined
+                              : { path: tree.path, head: tree.head, common },
+                          )
+                        }
+                      />
                     </div>
                   )}
                 </div>

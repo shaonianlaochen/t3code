@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -12,6 +14,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as TaskFolderStore from "./TaskFolderStore.ts";
 import * as Inspector from "./WorktreeInspector.ts";
 import { measureWorktreeSpace } from "./worktreeSpace.ts";
 
@@ -57,8 +60,44 @@ it.live(
       expect(yield* measureWorktreeSpace(root, false)).toMatchObject({
         logical: result.logical,
         incomplete: "nested",
+        shared: null,
       });
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "distinguishes a failed, timed out, cancelled or cross-volume scan from an empty checkout",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const scan = (overrides: Partial<FileSystem.FileSystem>) =>
+        measureWorktreeSpace(dir, false).pipe(
+          Effect.provideService(FileSystem.FileSystem, { ...fs, ...overrides }),
+        );
+      expect(yield* scan({})).toMatchObject({ logical: 0, allocated: 0, shared: 0 });
+      yield* fs.writeFileString(dir + "/file", "data");
+      const unknown = { logical: null, allocated: null, shared: null };
+      expect(
+        yield* scan({ readDirectoryEntries: () => fs.readDirectoryEntries(dir + "/file") }),
+      ).toMatchObject({ ...unknown, incomplete: "inaccessible" });
+      expect(
+        yield* scan({
+          lstat: (name) =>
+            fs
+              .lstat(name)
+              .pipe(Effect.map((stat) => (name === dir ? stat : { ...stat, dev: stat.dev + 1n }))),
+        }),
+      ).toMatchObject({ ...unknown, incomplete: "volume" });
+      const blocked = scan({ readDirectoryEntries: () => Effect.never });
+      const timed = yield* Effect.forkChild(blocked);
+      yield* TestClock.adjust("31 seconds");
+      expect(yield* Fiber.join(timed)).toMatchObject({ ...unknown, incomplete: "timeout" });
+      const pending = yield* Effect.forkChild(blocked);
+      yield* TestClock.adjust("1 millis");
+      yield* Fiber.interrupt(pending);
+      expect(yield* Fiber.await(pending)).toMatchObject({ _tag: "Failure" });
+    }).pipe(Effect.provide(Layer.merge(NodeServices.layer, TestClock.layer()))),
 );
 
 const fixture = Layer.mergeAll(GitVcsDriver.layer, Sqlite.layerMemory).pipe(
@@ -99,47 +138,68 @@ it.live(
       for (const [id, project, checkout] of [
         ["one", "project", null],
         ["two", "project", other],
-        ["three", "project", other],
+        ["three", "project", dir + "/task/project"],
         ["private", "different", other],
       ] as const) {
         yield* sql`INSERT INTO orchestration_v2_projection_threads (thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
       VALUES (${id},${project},${id},'codex','full-access','default','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z',${JSON.stringify({ worktreePath: checkout })})`;
       }
+      const store = yield* TaskFolderStore.TaskFolderStore.pipe(
+        Effect.provide(TaskFolderStore.layer),
+      );
+      yield* store.put({
+        root: dir + "/task",
+        projectId,
+        projectRoot: dir,
+        anchor: dir,
+        projectPath: dir + "/task/project",
+        projectIsWorktree: false,
+        repositories: [{ repositoryPath: root, worktreePath: other, name: "repo" }],
+      });
       const layer = Inspector.layer.pipe(
+        Layer.provide(TaskFolderStore.layer),
         Layer.provide(
           Layer.mock(TerminalManager.TerminalManager)({ listMetadata: Effect.succeed([]) }),
         ),
         Layer.provide(
           Layer.mock(ProjectStore.ProjectStoreV2)({
             getShell: () =>
-              Effect.succeed(
-                Option.some({
-                  id: projectId,
-                  title: "Project",
-                  workspaceRoot: root,
-                  defaultModelSelection: null,
-                  scripts: [],
-                  createdAt: "2026-01-01T00:00:00.000Z",
-                  updatedAt: "2026-01-01T00:00:00.000Z",
-                }),
-              ),
+              Effect.succeedSome({
+                id: projectId,
+                title: "Project",
+                workspaceRoot: dir,
+                trackedFolders: [{ path: root, name: "repo" }],
+                defaultModelSelection: null,
+                scripts: [],
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              }),
           }),
         ),
       );
       const service = yield* Inspector.WorktreeInspector.pipe(Effect.provide(layer));
-      const list = yield* service.inspect({ projectId }, false);
+      const list = yield* service.inspect({ repository: root, projectId }, false);
       expect(list.space).toBeNull();
       expect(list.trees).toMatchObject([
         { main: true, threads: [{ title: "one" }], terminal: null },
-        { locked: true, branch: null, terminal: null },
+        { locked: true, branch: null, terminal: null, protected: true },
       ]);
       expect(list.trees[1]?.threads.map((thread) => thread.id).sort()).toEqual(["three", "two"]);
       const measure = { path: root, head: list.trees[0]!.head, common: false };
-      const measured = yield* service.inspect({ projectId, measure }, true);
+      const measured = yield* service.inspect({ repository: root, projectId, measure }, true);
       expect(measured.space).toMatchObject({ logical: 19, shared: 0, incomplete: null });
       expect(measured.space?.cache === null || Number(measured.space?.cache) > 0).toBe(true);
+      expect(measured.trees[0]?.protected).toBe(false);
+      yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json=${JSON.stringify({ worktreePath: root })} WHERE thread_id='private'`;
+      const protectedResult = yield* service.inspect(
+        { repository: root, projectId, measure },
+        true,
+      );
+      expect(protectedResult.trees[0]?.protected).toBe(true);
+      expect(protectedResult.space?.cache).toBeNull();
+      expect(JSON.stringify(protectedResult)).not.toContain("private");
       const objects = yield* service.inspect(
-        { projectId, measure: { ...measure, common: true } },
+        { repository: root, projectId, measure: { ...measure, common: true } },
         true,
       );
       expect(objects.space?.shared).toBe(objects.space?.allocated);
@@ -149,7 +209,9 @@ it.live(
         { ...measure, head: "stale" },
       ]) {
         expect(
-          yield* service.inspect({ projectId, measure: bad }, true).pipe(Effect.flip),
+          yield* service
+            .inspect({ repository: root, projectId, measure: bad }, true)
+            .pipe(Effect.flip),
         ).toMatchObject({ _tag: "VcsRepositoryDetectionError" });
       }
       expect((yield* run(["show-ref"])).stdout).toEqual(before);

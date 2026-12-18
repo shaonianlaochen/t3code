@@ -29,6 +29,7 @@ vi.mock("../state/review", async () => {
         locked: false,
         prunable: false,
         accessible: true,
+        protected: false,
         terminal: false,
         threads: [
           {
@@ -48,6 +49,7 @@ vi.mock("../state/review", async () => {
         locked: true,
         prunable: false,
         accessible: true,
+        protected: false,
         terminal: true,
         threads: [],
       },
@@ -60,6 +62,13 @@ vi.mock("../state/review", async () => {
   const measured = Atom.make(
     AsyncResult.success({
       ...inventory,
+      volume: { capacity: 32 * 1024 ** 3, available: 17 * 1024 ** 3, freeFiles: 500 },
+      trees: inventory.trees.map((tree) => ({
+        ...tree,
+        terminal: true,
+        protected: true,
+        threads: tree.threads.map((t) => ({ ...t, active: true })),
+      })),
       space: { logical: 10240, allocated: 8192, shared: 4096, cache: null, incomplete: null },
     }),
   );
@@ -97,7 +106,14 @@ it("opens a read-only worktree, follows its task link and measures only the sele
   await dialog.getByRole("button", { name: "Measure files" }).click();
   await expect.element(dialog.getByText("8.00 KB")).toBeVisible();
   await expect.element(dialog.getByText("Unknown")).toBeVisible();
-  expect(state.requests.at(-1)?.measure).toEqual({
+  await expect.element(dialog.getByText("Protected by another or unknown binding.")).toBeVisible();
+  await expect
+    .element(dialog.getByRole("status"))
+    .toHaveTextContent("Selected volume · 17.0 GB free of 32.0 GB");
+  const main = dialog.getByRole("button", { name: /main/ });
+  await expect.element(main.getByText("Running")).toBeVisible();
+  await expect.element(main.getByText("Terminal open")).toBeVisible();
+  expect(state.requests.findLast((request) => request.measure)?.measure).toEqual({
     path: "/repo",
     head: "a".repeat(40),
     common: false,

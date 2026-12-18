@@ -3,6 +3,7 @@ import { useState } from "react";
 import { WorktreeInventoryButton } from "../WorktreeInventory";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { useWorktreeInventoryEnvironments } from "./useAvailableSettingsSearchItems";
 import { SettingsSection } from "./settingsLayout";
 
 export function WorktreeInventorySection() {
@@ -13,12 +14,11 @@ export function WorktreeInventorySection() {
     scope.kind === "project" || scope.kind === "checkout"
       ? scope.members
       : (groups?.flatMap((group) => group.memberProjects) ?? []);
-  const available = members.filter((member) =>
-    connectedEnvironments.some(
-      (env) =>
-        env.environmentId === member.environmentId &&
-        env.serverConfig?.environment.capabilities.worktreeInventory,
-    ),
+  const eligible = useWorktreeInventoryEnvironments();
+  const available = members.filter(
+    (member) =>
+      eligible.has(member.environmentId) &&
+      connectedEnvironments.some((env) => env.environmentId === member.environmentId),
   );
   const project =
     available.find((member) => member.physicalProjectKey === selection) ?? available[0];

@@ -23,6 +23,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isFilesystemRoot } from "../worktreesDirectory.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
+import * as TaskFolderStore from "./TaskFolderStore.ts";
 import { measureWorktreeSpace } from "./worktreeSpace.ts";
 
 export function parseInventory(stdout: string) {
@@ -57,6 +58,7 @@ export class WorktreeInspector extends Context.Service<
 >()("t3/workspace/WorktreeInspector") {}
 
 const make = Effect.gen(function* () {
+  const folders = yield* TaskFolderStore.TaskFolderStore;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const terminals = yield* TerminalManager.TerminalManager;
@@ -107,6 +109,18 @@ const make = Effect.gen(function* () {
     ORDER BY t.archived_at IS NOT NULL, t.updated_at DESC LIMIT 501
   `.pipe(NodeSqliteClient.readOnly, Effect.mapError(unavailable));
 
+  // Only path membership is needed to protect bindings outside this project.
+  const externalRoots = (projectId: string) =>
+    sql<{ root: string }>`
+    SELECT workspace_root AS root FROM projection_projects
+      WHERE project_id <> ${projectId} AND deleted_at IS NULL
+    UNION SELECT json_extract(f.value,'$.path') FROM projection_projects p,
+      json_each(p.tracked_folders_json) f WHERE p.project_id <> ${projectId} AND p.deleted_at IS NULL
+    UNION SELECT json_extract(payload_json,'$.worktreePath') FROM orchestration_v2_projection_threads
+      WHERE project_id <> ${projectId} AND deleted_at IS NULL
+    LIMIT 2001
+  `.pipe(NodeSqliteClient.readOnly, Effect.mapError(unavailable));
+
   const inspect: WorktreeInspector["Service"]["inspect"] = Effect.fn("WorktreeInspector.inspect")(
     function* (input, canReadTerminals) {
       const project = Option.getOrNull(
@@ -126,7 +140,17 @@ const make = Effect.gen(function* () {
         yield* run(root, ["worktree", "list", "--porcelain", "-z"]),
       );
       const bindings = yield* readBindings(project.id);
-      const truncated = registrations.length > 100 || bindings.length > 500;
+      const external = yield* externalRoots(project.id);
+      const protectedPaths = new Set(external.flatMap(({ root }) => (root ? [root] : [])));
+      const tasks = new Map<string, string>();
+      for (const folder of yield* folders.list.pipe(Effect.mapError(unavailable))) {
+        for (const repo of folder.repositories) {
+          if (folder.projectId !== project.id) protectedPaths.add(repo.worktreePath);
+          else if (same(repo.repositoryPath, cwd)) tasks.set(repo.worktreePath, folder.projectPath);
+        }
+      }
+      const truncated =
+        registrations.length > 100 || bindings.length > 500 || external.length > 2000;
       const open = canReadTerminals ? yield* terminals.listMetadata : [];
       const trees = yield* Effect.forEach(
         registrations.slice(0, 100),
@@ -141,17 +165,22 @@ const make = Effect.gen(function* () {
                 ? yield* fs.realPath(tree.path).pipe(Effect.orElseSucceed(() => null))
                 : null;
             const accessible = actual !== null && same(actual, tree.path);
+            const task = tasks.get(tree.path);
+            const matches = (location: string) =>
+              same(location, tree.path) || (task !== undefined && same(location, task));
+            const protectedTree = external.length > 2000 || [...protectedPaths].some(matches);
             const terminal = canReadTerminals
               ? open.some(
                   (term) =>
                     (term.status === "starting" || term.status === "running") &&
                     (isWithinRoot(path, term.cwd, tree.path) ||
-                      (term.worktreePath != null && same(tree.path, term.worktreePath))),
+                      (task !== undefined && isWithinRoot(path, term.cwd, task)) ||
+                      (term.worktreePath != null && matches(term.worktreePath))),
                 )
               : null;
             const threads = bindings
               .slice(0, 500)
-              .filter((row) => same(row.root ?? project.workspaceRoot, tree.path))
+              .filter((row) => matches(row.root ?? root))
               .map((row) => ({
                 id: ThreadId.make(row.id),
                 title: row.title || row.id,
@@ -159,7 +188,7 @@ const make = Effect.gen(function* () {
                 active: !!row.active,
                 scheduled: !!row.scheduled,
               }));
-            return { ...tree, accessible, threads, terminal };
+            return { ...tree, accessible, threads, terminal, protected: protectedTree };
           }),
         { concurrency: 4 },
       );
@@ -195,6 +224,7 @@ const make = Effect.gen(function* () {
         if (
           !target.common &&
           !tree.locked &&
+          !tree.protected &&
           tree.terminal === false &&
           !truncated &&
           tree.threads.length > 0 &&
@@ -210,10 +240,11 @@ const make = Effect.gen(function* () {
                   tree.path,
                   ["check-ignore", "-z", "--stdin"],
                   [...candidates.keys()].join("\0") + "\0",
-                );
-          cache = ignored
-            .split("\0")
-            .reduce((total, name) => total + (candidates.get(name) ?? 0), 0);
+                ).pipe(Effect.orElseSucceed(() => null));
+          if (ignored !== null)
+            cache = ignored
+              .split("\0")
+              .reduce((total, name) => total + (candidates.get(name) ?? 0), 0);
         }
         space = { ...sizes, cache };
       }
