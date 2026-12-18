@@ -223,7 +223,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 navigation.navigate("SettingsEnvironmentNew", { routeFor: environmentId })
               }
             />
-            {outdated ? (
+            {outdated && T3_CONNECT_INCLUDED ? (
               <OutdatedServerUpdateSection
                 environmentId={environmentId}
                 label={environment.environmentLabel}

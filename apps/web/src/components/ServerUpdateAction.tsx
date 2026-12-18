@@ -374,6 +374,7 @@ export function ServerUpdateAction({
     });
   };
 
+  if (!T3_CONNECT_INCLUDED) return null;
   if (updatesDenial !== undefined) {
     return appearance === "icon" ? (
       <ManagedControl reason={updatesDenial}>

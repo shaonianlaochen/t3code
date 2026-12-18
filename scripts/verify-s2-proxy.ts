@@ -49,7 +49,7 @@ const PRELOAD_PATH = NodeURL.fileURLToPath(
 const REPO_ROOT = NodeURL.fileURLToPath(new URL("..", import.meta.url));
 
 const FORBIDDEN_PATTERNS = [
-  /ingest\.t3\.codes/i,
+  /t3\.codes|expo\.dev|registry\.npmjs\.org|github(?:usercontent)?\.com/i,
   /posthog/i,
   /axiom/i,
   /sentry/i,

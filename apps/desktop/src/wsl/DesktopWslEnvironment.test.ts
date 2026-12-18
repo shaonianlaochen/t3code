@@ -256,6 +256,15 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(parseWslRuntimeRoot(result.stdout)).toBeNull();
   });
 
+  it("never runs a replaced executable before checking its digest", () => {
+    const fixture = createFixture();
+    expect(fixture.install().status).toBe(0);
+    const flag = sh(fixture.work + "/unexpected");
+    const swapped = sh("#!/bin/sh\ntouch " + flag + "\n");
+    expect(runShell(`printf %s ${swapped} > ${sh(fixture.serverEntry)}`).status).toBe(0);
+    expect(fixture.install().status).toBe(0);
+    expect(runShell(`test ! -e ${flag}`).status).toBe(0);
+  });
   it("reinstalls a cache whose executable was truncated", () => {
     const fixture = createFixture();
     expect(fixture.install().status).toBe(0);

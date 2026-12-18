@@ -910,7 +910,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       const codexHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-auth-watch-" });
       const watchedPath = yield* Deferred.make<string>();
       const homeEvents = yield* Queue.unbounded<FileSystem.WatchEvent>();
-      const probes = yield* Queue.unbounded<void>();
+      const probes = yield* Queue.unbounded<boolean>();
       yield* CodexDriver.create({
         instanceId: ProviderInstanceId.make("codex-auth-watch"),
         displayName: "Codex auth watch",
@@ -930,7 +930,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make((command) =>
             (ChildProcess.isStandardCommand(command) && command.args.includes("app-server")
-              ? Queue.offer(probes, undefined)
+              ? Queue.offer(probes, command.args.includes("features.plugins=false"))
               : Effect.void
             ).pipe(
               Effect.andThen(
@@ -945,12 +945,12 @@ it.layer(layerTest)("CodexDriver", (it) => {
         ),
       );
       expect(yield* Deferred.await(watchedPath)).toBe(codexHome);
-      yield* Queue.take(probes);
+      expect(yield* Queue.take(probes)).toBe(true);
 
       yield* Queue.offer(homeEvents, { _tag: "Update", path: "auth.json" });
       yield* TestClock.adjust("250 millis");
 
-      yield* Queue.take(probes);
+      expect(yield* Queue.take(probes)).toBe(true);
     }),
   );
 });

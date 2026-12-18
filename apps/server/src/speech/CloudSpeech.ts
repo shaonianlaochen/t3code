@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import {
   CloudSpeechApiKey,
   CloudSpeechError,
@@ -161,7 +162,7 @@ export const layer = Layer.effect(
       );
     });
     // The catalog is public, so the cache holds no credential or consent state.
-    const models = yield* Effect.cachedWithTTL(
+    const cachedModels = yield* Effect.cachedWithTTL(
       fetchCatalog().pipe(
         Effect.timeoutOrElse({
           duration: "10 seconds",
@@ -171,6 +172,14 @@ export const layer = Layer.effect(
       ),
       (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
     );
+    const models = T3_CONNECT_INCLUDED
+      ? cachedModels
+      : configured.pipe(
+          Effect.mapError(
+            () => new CloudSpeechError({ provider: "openrouter", reason: "unavailable" }),
+          ),
+          Effect.flatMap(({ openrouter }) => (openrouter ? cachedModels : Effect.succeed([]))),
+        );
     const setKey = Effect.fn("CloudSpeech.setKey")(function* (
       provider: CloudSpeechProvider,
       key: Redacted.Redacted<string> | SecretReference | null,

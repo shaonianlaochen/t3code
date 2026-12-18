@@ -130,6 +130,10 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
           model,
         )
         .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+    expect(
+      yield* service.models.pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+    ).toEqual([]);
+    expect(upstream).not.toHaveBeenCalled();
     yield* service.setKey("openrouter", Redacted.make("router-key"));
     expect(yield* Effect.flip(transcribe(undefined))).toMatchObject({ provider: "openrouter" });
     upstream.mockResolvedValueOnce(new Response(null, { status: 503 }));

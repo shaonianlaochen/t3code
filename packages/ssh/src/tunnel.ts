@@ -1222,18 +1222,18 @@ export function buildRemoteNodeEnvScript(input?: RemoteT3RunnerOptions): string 
 export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
   if (!T3_CONNECT_INCLUDED && !isNodeScriptRunner(input) && !input?.executableSha256) {
     // Reattach an already paired session without running or replacing any remote t3 binary.
-    return `set -eu
-node - "$HOME/.t3/userdata/server-runtime.json" <<'NODE'
-const record = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
-const origin = new URL(record.origin);
-const port = Number(record.port);
-const pid = Number(record.pid);
-if (!Number.isInteger(port) || port < 1 || port > 65535 || !Number.isInteger(pid) || pid < 1 ||
-    origin.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(origin.hostname) ||
-    Number(origin.port || 80) !== port) process.exit(1);
-process.kill(pid, 0);
-process.stdout.write(JSON.stringify({remotePort:port,serverKind:"external"}));
-NODE`;
+    return String.raw`set -eu
+record=$(cat "$HOME/.t3/userdata/server-runtime.json")
+pid=$(printf '%s' "$record" | sed -nE 's/.*"pid":([1-9][0-9]*),.*/\1/p')
+port=$(printf '%s' "$record" | sed -nE 's/.*"port":([1-9][0-9]{0,4}),.*/\1/p')
+case "$pid:$port" in :*|*:|*[!0-9:]*) exit 1 ;; esac
+[ "$port" -le 65535 ] || exit 1
+case "$record" in
+  *'"origin":"http://127.0.0.1:'"$port"'"'*|*'"origin":"http://localhost:'"$port"'"'*) ;;
+  *) exit 1 ;;
+esac
+kill -0 "$pid"
+printf '{"remotePort":%s,"serverKind":"external"}\n' "$port"`;
   }
   return applyScriptPlaceholders(REMOTE_LAUNCH_SCRIPT, {
     T3_UPDATE_MARKER_FILE: DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
@@ -2137,7 +2137,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             forceKillAfter: TUNNEL_SHUTDOWN_TIMEOUT_MS,
           })
           .pipe(Effect.ignore);
-        if (!stopRemote) {
+        if (!stopRemote || (!T3_CONNECT_INCLUDED && tunnelEntry.remoteServerKind !== "managed")) {
           return;
         }
         yield* Effect.logDebug("ssh.environment.tunnel.finalizer.start", {
@@ -2389,6 +2389,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
             yield* closeTunnelEntry(entry);
           }).pipe(Effect.uninterruptible);
         }
+        if (!T3_CONNECT_INCLUDED && entry?.remoteServerKind !== "managed") return;
         const launcherId = yield* resolveLauncherId;
         yield* runWithSshAuth({
           key,

@@ -1,3 +1,4 @@
+import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import { makeUsageProbe } from "@t3tools/provider-core/server/usageLimits";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { pipe } from "effect/Function";
@@ -754,7 +755,12 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
           Effect.asVoid,
         ),
   );
-  const opened = yield* withCodexAppServerClient(input).pipe(Scope.provide(processScope));
+  // A status probe must not sync plugin marketplaces. User sessions and skill discovery keep their own options.
+  const opened = yield* withCodexAppServerClient(
+    T3_CONNECT_INCLUDED
+      ? input
+      : { ...input, launchArgs: `${input.launchArgs ?? ""} --config features.plugins=false` },
+  ).pipe(Scope.provide(processScope));
   pid = opened.pid;
   const { client, initialize } = opened;
 

@@ -5,6 +5,9 @@ import { T3_CONNECT_INCLUDED } from "@t3tools/shared/connectBuild";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ModelManifest from "../provider/ModelManifest.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as NpmRelease from "./npmRelease.ts";
 import { resolveServerSelfUpdateCapability } from "./selfUpdate.ts";
@@ -41,5 +44,22 @@ it.effect("cannot install or prune a connector in an independent build", () =>
   }).pipe(
     Effect.provide(RelayClient.layerCloudflared({ baseDir: "/unused" })),
     Effect.provide([NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer]),
+  ),
+);
+
+it.effect("keeps all model discovery paths on the bundled catalogue", () =>
+  Effect.gen(function* () {
+    const manifest = yield* ModelManifest.ModelManifest;
+    const current = yield* manifest.current;
+    yield* manifest.refreshInBackground;
+    for (const refresh of [manifest.refresh, manifest.forceRefresh, manifest.refreshOnDemand])
+      expect(yield* refresh).toBe(current);
+  }).pipe(
+    Effect.provide(ModelManifest.layer),
+    Effect.provide([
+      ServerConfig.layerTest(process.cwd(), { prefix: "bundled-catalogue" }),
+      ServerSettings.layerTest({}),
+    ]),
+    Effect.provide([NodeServices.layer, FetchHttpClient.layer]),
   ),
 );
