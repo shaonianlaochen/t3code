@@ -1,0 +1,7 @@
+<resources>
+  <string name="tailnet_approval">Godkännande krävs</string>
+  <string name="tailnet_input">Svar krävs</string>
+  <string name="tailnet_failed">Körningen misslyckades</string>
+  <string name="tailnet_completed">Körningen är klar</string>
+  <string name="tailnet_summary">Olästa aviseringar</string>
+</resources>

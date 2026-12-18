@@ -1,3 +1,4 @@
+import { liveSessionKey } from "./liveSession.ts";
 import { pipe } from "effect/Function";
 import {
   type AuthEnvironmentScope,
@@ -52,6 +53,8 @@ function initialConfigOption<E>(
     ),
   );
 }
+
+const authSessions = new WeakMap<AuthSessionState, symbol>();
 
 const DEFAULT_SESSION_STATE_TIMEOUT_MS = 6_000;
 const MAX_SESSION_STATE_TIMEOUT_MS = 60_000;
@@ -232,8 +235,9 @@ function makeEnvironmentSessionAtoms<R, E>(
             remoteAuthorization,
           }).pipe(Effect.provideService(HttpClient.HttpClient, client.value));
         }).pipe(
-          Effect.tap(() =>
+          Effect.tap((auth) =>
             Effect.sync(() => {
+              authSessions.set(auth, liveSessionKey(connection.value));
               consecutiveFailures = 0;
             }),
           ),
@@ -257,6 +261,22 @@ function makeEnvironmentSessionAtoms<R, E>(
       );
   });
 
+  const verifiedSessionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const auth = get(sessionStateAtom(environmentId));
+      const socket = get(transportSessionAtom(environmentId));
+      if (
+        auth._tag !== "Success" ||
+        auth.waiting ||
+        socket._tag !== "Success" ||
+        Option.isNone(socket.value)
+      )
+        return null;
+      const key = liveSessionKey(socket.value.value);
+      return authSessions.get(auth.value) === key ? { key, auth: auth.value } : null;
+    }),
+  );
+
   const sessionStateValueAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
       (get): AuthSessionState | null =>
@@ -272,6 +292,7 @@ function makeEnvironmentSessionAtoms<R, E>(
     sessionStateAtom,
     sessionStateValueAtom,
     transportSessionAtom,
+    verifiedSessionAtom,
   };
 }
 

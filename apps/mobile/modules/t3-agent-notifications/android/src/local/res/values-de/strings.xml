@@ -1,0 +1,7 @@
+<resources>
+  <string name="tailnet_approval">Freigabe erforderlich</string>
+  <string name="tailnet_input">Eingabe erforderlich</string>
+  <string name="tailnet_failed">Ausführung fehlgeschlagen</string>
+  <string name="tailnet_completed">Ausführung abgeschlossen</string>
+  <string name="tailnet_summary">Ungelesene Hinweise</string>
+</resources>

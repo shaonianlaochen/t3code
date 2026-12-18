@@ -5824,5 +5824,14 @@
   "7385ca17ce898a69": "Działające podagenty",
   "f1fe5ff1f4c8bef4": "Przytrzymaj element, aby przeciągnąć go do innej linii lub do sekcji Ukryte, aby go ukryć. Stuknij tytuł, Gałąź lub Środowisko, aby zmienić sposób wyświetlania.",
   "0d42104c6921fb4a": "Jedna linia",
-  "c799f2ecb8c6429a": "Zawijaj do dwóch linii"
+  "c799f2ecb8c6429a": "Zawijaj do dwóch linii",
+  "aa80b4a0f8102158": "Wstrzymano do ponownego połączenia z wybranym adresem",
+  "30a950fbb5eb3695": "Połącz się przez Tailscale, aby włączyć alerty",
+  "d744e01af9282533": "Współdzielony adres VPN. Włącz tylko wtedy, gdy {host} to Twój punkt końcowy Tailscale.",
+  "05eaacdc1245f8b5": "Połączono przez {host}",
+  "34649337e175f16f": "Alerty Tailscale",
+  "1860cb875870c03c": "Alerty korzystają z aktywnego połączenia urządzenia. Jeśli Android wstrzyma aplikację, nieprzeczytane alerty mogą dotrzeć po ponownym połączeniu.",
+  "4f7875288658be2e": "Sparuj środowisko, aby włączyć alerty.",
+  "2df93eb7f301e5c4": "Alerty wyłączone. Sprawdź uprawnienia do powiadomień i pamięć, a następnie spróbuj ponownie.",
+  "5885e82bf4666358": "Kanały powiadomień Androida"
 }

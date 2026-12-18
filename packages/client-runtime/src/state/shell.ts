@@ -1,3 +1,4 @@
+import { liveSessionKey } from "./liveSession.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import {
@@ -51,6 +52,7 @@ import { followStreamInEnvironment } from "./runtime.ts";
 export type EnvironmentShellStatus = "empty" | "cached" | "synchronizing" | "live";
 
 export interface EnvironmentShellState {
+  readonly liveSession?: symbol | undefined;
   readonly snapshot: Option.Option<OrchestrationV2ShellSnapshot>;
   readonly status: EnvironmentShellStatus;
   readonly error: Option.Option<string>;
@@ -422,7 +424,15 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         identity === null ? undefined : { ...identity, snapshotAt: yield* Clock.currentTimeMillis };
       yield* Ref.set(origin, nextOrigin);
     }
-    if (next === initial) return;
+    if (next === initial && !snapshotRequired) return;
+    const source = yield* Ref.get(activeSubscription);
+    next = {
+      ...next,
+      liveSession:
+        !snapshotRequired && next.status === "live" && source
+          ? liveSessionKey(source.session)
+          : undefined,
+    };
     if (pendingLinkIds !== undefined && Option.isSome(next.snapshot)) {
       pendingLinkRows = new Set(
         next.snapshot.value.threads.filter((thread) => pendingLinkIds.has(thread.id)),

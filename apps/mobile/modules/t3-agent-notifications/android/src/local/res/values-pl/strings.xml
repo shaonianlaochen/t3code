@@ -1,0 +1,7 @@
+<resources>
+  <string name="tailnet_approval">Wymagana zgoda</string>
+  <string name="tailnet_input">Wymagana odpowiedź</string>
+  <string name="tailnet_failed">Wykonanie nie powiodło się</string>
+  <string name="tailnet_completed">Wykonanie zakończone</string>
+  <string name="tailnet_summary">Nieprzeczytane alerty</string>
+</resources>

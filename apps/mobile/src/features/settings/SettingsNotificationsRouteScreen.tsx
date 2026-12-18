@@ -1,3 +1,5 @@
+import { localNotifications } from "../agent-awareness/tailnetDelivery";
+import { TailnetNotificationSettings } from "./TailnetNotificationSettings";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -189,6 +191,7 @@ function useNotificationsReady(): boolean {
 
 export function SettingsNotificationsRouteScreen() {
   const gt = useGT();
+  if (localNotifications) return <TailnetNotificationSettings />;
   if (!hasCloudPublicConfig()) {
     return (
       <SettingsScreen title={gt("Notifications")}>
