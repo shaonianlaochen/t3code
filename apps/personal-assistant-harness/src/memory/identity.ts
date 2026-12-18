@@ -43,7 +43,7 @@ export function lineage(
   rows: readonly Claim[],
   seeds: Iterable<string>,
   aliases: Aliases,
-  derived?: (key: string) => readonly string[],
+  includeAggregates = true,
 ) {
   const edges = new Map<string, Set<string>>();
   function connect(from: string, to: string) {
@@ -51,14 +51,16 @@ export function lineage(
     group.add(to);
     edges.set(from, group);
   }
-  for (const { slot, value } of rows) {
-    const key = identity(slot, value);
+  for (const row of rows) {
+    const slot = factKey(row);
+    const key = row.kind === "style" ? slot : identity(slot, row.value);
+    if (includeAggregates)
+      for (const atom of components(slot, row.value, aliases)) connect(atom, slot);
     connect(slot, key);
     connect(key, slot);
   }
   const keys = new Set(seeds);
   for (const key of keys) {
-    for (const dependent of derived?.(key) ?? []) keys.add(dependent);
     for (const alias of aliases(key)) keys.add(alias);
     for (const next of edges.get(key) ?? []) keys.add(next);
   }
@@ -71,4 +73,75 @@ export function spellings(slot: string, value: string, group: Aliases) {
   for (const key of group(identity(slot, value)))
     if (key.includes("·")) terms.add(key.slice(key.indexOf("·") + 1));
   return terms;
+}
+
+// A feedback field controls activation. Its independently evidenced values have
+// distinct identities, even though only one style can be approved at a time.
+export function factKey(c: Pick<Claim, "kind" | "slot" | "value">) {
+  return c.kind === "style" ? "表达方式·" + normalize(c.value).toLowerCase() : c.slot;
+}
+
+const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
+const conjunctions = new Set([
+  "和",
+  "与",
+  "及",
+  "以及",
+  "还有",
+  "、",
+  "并",
+  "并且",
+  "跟",
+  "&",
+  "＋",
+  "+",
+]);
+
+// Segment before interpreting coordination. A connective embedded in a word
+// is part of that word. Offsets refer to the unnormalized source string.
+export function parts(value: string) {
+  const spans: { text: string; start: number }[] = [];
+  let start = 0;
+  for (const token of segmenter.segment(value)) {
+    if (!conjunctions.has(token.segment)) continue;
+    spans.push({ text: value.slice(start, token.index), start });
+    start = token.index + token.segment.length;
+  }
+  spans.push({ text: value.slice(start), start });
+  return spans;
+}
+
+// An aggregate depends on each atom. The reverse is deliberately not true.
+export function components(slot: string, value: string, aliases: Aliases) {
+  const field = slot.split("·")[0]!;
+  if (!multi(field)) return [];
+  const spans = parts(value);
+  return spans.length > 1 ? spans.flatMap((p) => aliases(canonical(field, p.text))) : [];
+}
+
+export function containsTerm(text: string, terms: ReadonlySet<string>) {
+  if (!text || !terms.size) return false;
+  const words = Array.from(segmenter.segment(text), (t) => t.index);
+  const ends = new Set([...words, text.length]);
+  for (const start of words)
+    for (const term of terms) {
+      if (ends.has(start + term.length) && text.startsWith(term, start)) return true;
+    }
+  return false;
+}
+
+export function matchesDigest(
+  text: string,
+  lengths: ReadonlySet<number>,
+  match: (word: string) => boolean,
+) {
+  if (!text || lengths.size === 0) return false;
+  const input = text.normalize("NFKC").toLowerCase();
+  const starts = Array.from(segmenter.segment(input), (t) => t.index);
+  const ends = new Set([...starts, input.length]);
+  for (const i of starts)
+    for (const len of lengths) {
+      if (ends.has(i + len) && match(input.slice(i, i + len))) return true;
+    }
+  return false;
 }

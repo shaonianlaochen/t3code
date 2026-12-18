@@ -1860,3 +1860,360 @@ effectIt.layer(NodeServices.layer)("M2 feedback provenance", (it) => {
       }),
   );
 });
+
+effectIt.layer(NodeServices.layer)("M2 consistency", (it) => {
+  it.effect(
+    "retains only separately supported atoms across deletion, reassertion and cold restore",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture,
+          dest = yield* fixture,
+          fs = yield* FileSystem.FileSystem;
+        const c = yield* start(dir, { config: mock });
+        const mixed = "我喜欢红茶与茶和陶艺";
+        for (const text of ["我喜欢茶", mixed, "我喜欢陶艺", "我喜欢茶具"])
+          yield* c.send(yield* c.create(), text);
+        yield* c.call(base + "dream", {});
+        const rows = (yield* c.call(memories)).data as Item[];
+        const snap = (yield* c.call(base + "backups", {})).data as Item;
+        const { head } = (yield* c.call(
+          memories + "/" + rows.find((r) => r.value === "茶")!.id,
+          undefined,
+          {},
+          undefined,
+          "DELETE",
+        )).data as { head: string };
+        const verify = Effect.fn(function* (client: typeof c) {
+          const state = (yield* client.call(base + "export")).data as {
+            claims: Item[];
+            evidence: { quote: string; claim: string; quote_start: number }[];
+          };
+          expect(state.claims.map((r) => r.value).sort()).toEqual(["红茶", "茶具", "陶艺"].sort());
+          expect(state.claims.every((r) => r.state === "active")).toBe(true);
+          const target = state.claims.find((r) => r.value === "陶艺")!;
+          expect(state.evidence.filter((e) => e.claim === target.id)).toMatchObject([
+            { quote: "陶艺", quote_start: mixed.indexOf("陶艺") },
+            { quote: "我喜欢陶艺" },
+          ]);
+          expect(JSON.stringify(state)).not.toContain(mixed);
+          expect((yield* client.call(base + "search", query("陶艺"))).data).toContainEqual(
+            expect.objectContaining({ id: target.id }),
+          );
+        });
+        yield* verify(c);
+        yield* c.close;
+        yield* fs.copy(dir + "/memory-vault", dest + "/memory-vault");
+        const fresh = yield* start(dest, { config: mock });
+        expect(
+          (yield* fresh.call(base + "restores", { id: snap.id, head, confirm: true })).status,
+        ).toBe(200);
+        yield* verify(fresh);
+        yield* fresh.send(yield* fresh.create(), "我喜欢茶和红茶");
+        yield* fresh.call(base + "dream", {});
+        yield* verify(fresh);
+      }),
+  );
+  it.effect.each(["unrelated", "same", "forgotten"])(
+    "revalidates in-flight withdrawal after %s change",
+    (change) =>
+      Effect.gen(function* () {
+        const ready = Promise.withResolvers<void>(),
+          resume = Promise.withResolvers<void>();
+        let attempts = 0;
+        const c = yield* start(yield* fixture, {
+          config: analysisConfig,
+          fetch: async (url, init) => {
+            const body = await new Request(url, init).json();
+            if (!body.text) return Response.json(completion);
+            const { user } = JSON.parse(body.input[0].content);
+            if (user !== "我不再喜欢下棋了") return (await fixtureAnalysis(url, init))!;
+            attempts++;
+            ready.resolve();
+            await resume.promise;
+            return structured({
+              act: "deny",
+              subject: "user",
+              field: "喜好",
+              quote: user,
+              value: "下棋",
+              previous: "",
+              assistant_span: "",
+            });
+          },
+        });
+        for (const s of ["我喜欢下棋", "我住在南宁"]) yield* c.send(yield* c.create(), s);
+        yield* c.call(base + "dream", {});
+        const [item, city] = (yield* c.call(memories)).data as Item[];
+        yield* c.send(yield* c.create(), "我不再喜欢下棋了");
+        yield* Effect.promise(() => ready.promise);
+        try {
+          const target = change === "unrelated" ? city! : item!;
+          const result =
+            change === "forgotten"
+              ? yield* c.call(memories + "/" + target.id, undefined, {}, undefined, "DELETE")
+              : yield* c.call(
+                  memories + "/" + target.id,
+                  { value: change === "same" ? "下棋" : "西宁" },
+                  {},
+                  undefined,
+                  "PATCH",
+                );
+          expect(result.status).toBe(200);
+        } finally {
+          resume.resolve();
+        }
+        yield* c.call(base + "dream", {});
+        const hits = (yield* c.call(base + "search", query("下棋"))).data;
+        if (change === "same") expect(hits).toMatchObject([{ value: "下棋", origin: "confirmed" }]);
+        else expect(hits).toEqual([]);
+        expect(attempts).toBe(1);
+        if (change === "forgotten")
+          expect(JSON.stringify((yield* c.call(base + "export")).data)).not.toContain("下棋");
+      }),
+  );
+  it.effect("requires an active previous value and never invents a successor on disagreement", () =>
+    Effect.gen(function* () {
+      const c = yield* start(yield* fixture, { config: mock });
+      const u = yield* c.create();
+      for (const t of ["我现在喝酸奶", "我以前喝汽水，现在喝牛奶"]) yield* c.send(u, t);
+      yield* c.call(base + "dream", {});
+      const rows = (yield* c.call(memories)).data as Item[];
+      expect(rows).toMatchObject([{ value: "酸奶", state: "active", prior: null }]);
+      expect((yield* c.call(base + "reflection-denials")).data).toHaveLength(1);
+      yield* c.send(u, "我以前喝酸奶，现在喝牛奶");
+      yield* c.call(base + "dream", {});
+      expect((yield* c.call(memories)).data).toMatchObject([
+        { value: "酸奶", state: "retired" },
+        { value: "牛奶", prior: rows[0]!.id, state: "active" },
+      ]);
+    }),
+  );
+  it.effect("preserves approvals of independent records sharing a field", () =>
+    Effect.gen(function* () {
+      const c = yield* start(yield* fixture, { config: mock });
+      const u = yield* c.create();
+      for (const s of ["我住在桂林", "请继续用比喻回答"]) yield* c.send(u, s);
+      for (const s of ["请继续用清单回答", "我喜欢你用清单回答"])
+        yield* c.send(yield* c.create(), s);
+      yield* c.call(base + "dream", {});
+      const [rev] = (yield* c.call(base + "revisions")).data as Item[];
+      expect((yield* c.call(base + "revisions/" + rev!.id + "/approve", {})).status).toBe(200);
+      const [city] = (yield* c.call(memories)).data as Item[];
+      expect(
+        (yield* c.call(memories + "/" + city!.id, undefined, {}, undefined, "DELETE")).status,
+      ).toBe(200);
+      expect((yield* c.call(memories)).data).toMatchObject([{ value: "清单", state: "approved" }]);
+      expect((yield* c.call(base + "revisions")).data).toHaveLength(2);
+    }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 state invariants", (it) => {
+  it.effect.each([3741, 7369, 104729])(
+    "matches an independent reference set across seeded mutations %i",
+    (seed) =>
+      Effect.gen(function* () {
+        let state = seed;
+        const random = (n: number) => {
+          state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+          return Math.floor((state / 4294967296) * n);
+        };
+        const dir = yield* fixture,
+          dest = yield* fixture,
+          fs = yield* FileSystem.FileSystem;
+        const c = yield* start(dir, { config: mock });
+        const values = Array.from({ length: 8 }, (_, i) => "项目" + String.fromCharCode(65 + i));
+        const expected = new Map<string, string>(),
+          erased = new Set<string>();
+        const texts = new Map<string, string>();
+        const say = Effect.fn(function* (s: string) {
+          const sent = yield* c.send(yield* c.create(), s);
+          expect(sent.status).toBe(200);
+          texts.set((sent.data as { request_id: string }).request_id, s);
+          yield* c.call(base + "dream", {});
+        });
+        const verify = Effect.fn(function* (client: typeof c) {
+          const data = (yield* client.call(base + "export")).data as {
+            claims: (Item & { prior: string | null })[];
+            evidence: { request: string; quote: string; quote_start: number; claim: string }[];
+          };
+          expect(data.claims.map((r) => [r.value, r.state]).sort()).toEqual([...expected].sort());
+          expect(new Set(data.claims.map((r) => r.id)).size).toBe(data.claims.length);
+          for (const r of data.claims) {
+            expect(r.prior).toBeNull();
+            expect(data.evidence.some((e) => e.claim === r.id)).toBe(true);
+          }
+          for (const e of data.evidence) {
+            expect(data.claims.some((r) => r.id === e.claim)).toBe(true);
+            expect(texts.get(e.request)?.slice(e.quote_start, e.quote_start + e.quote.length)).toBe(
+              e.quote,
+            );
+          }
+          const serialized = JSON.stringify(data);
+          for (const key of erased) expect(serialized).not.toContain(key);
+          const hits = (yield* client.call(base + "search", query("喜好"))).data as Item[];
+          for (const hit of hits) expect(expected.get(hit.value)).toBe("active");
+          return data.claims;
+        });
+        const add = Effect.fn(function* (a: string, b: string) {
+          yield* say("我喜欢" + a + "和" + b);
+          for (const k of [a, b]) if (!erased.has(k) && !expected.has(k)) expected.set(k, "active");
+        });
+        yield* add(values[0]!, values[1]!);
+        let rows = yield* verify(c);
+        for (let i = 0; i < 24; i++) {
+          const n = random(values.length),
+            a = values[n]!,
+            b = values[(n + 1 + random(values.length - 1)) % values.length]!;
+          const op = random(4);
+          if (op < 2 || !expected.has(a)) yield* add(a, b);
+          else if (op === 2) {
+            yield* say("我不再喜欢" + a + "了");
+            expected.set(a, "disputed");
+          } else {
+            const id = rows.find((r) => r.value === a)!.id;
+            expect(
+              (yield* c.call(memories + "/" + id, undefined, {}, undefined, "DELETE")).status,
+            ).toBe(200);
+            expected.delete(a);
+            erased.add(a);
+          }
+          rows = yield* verify(c);
+        }
+        const snap = (yield* c.call(base + "backups", {})).data as { id: string; head: string };
+        yield* c.close;
+        yield* fs.copy(dir + "/memory-vault", dest + "/memory-vault");
+        const after = yield* start(dest, { config: mock });
+        expect(
+          (yield* after.call(base + "restores", { id: snap.id, head: snap.head, confirm: true }))
+            .status,
+        ).toBe(200);
+        yield* verify(after);
+      }),
+  );
+  it.effect(
+    "rejects ambiguous speaker offsets and binds a unique fragment to its actual request",
+    () =>
+      Effect.gen(function* () {
+        const c = yield* start(yield* fixture, {
+          config: analysisConfig,
+          fetch: async (url, init) => {
+            const body = await new Request(url, init).json();
+            if (!body.text) return Response.json(completion);
+            const { user } = JSON.parse(body.input[0].content);
+            return structured({
+              act: "assert",
+              subject: "user",
+              field: "居住地",
+              quote: user,
+              value: "鞍山",
+              previous: "",
+              assistant_span: "",
+            });
+          },
+        });
+        const u = yield* c.create();
+        yield* c.send(u, "朋友住在鞍山，我住在鞍山。");
+        yield* c.call(base + "dream", {});
+        expect((yield* c.call(memories)).data).toEqual([]);
+        expect((yield* c.call(base + "reflection-denials")).data).toMatchObject([
+          { reason: "ambiguous_evidence" },
+        ]);
+        const text = "🌿朋友住在苏州，我住在鞍山。";
+        const turn = (yield* c.send(u, text)).data as { request_id: string };
+        yield* c.call(base + "dream", {});
+        const [row] = (yield* c.call(memories)).data as Item[];
+        expect(row).toMatchObject({ value: "鞍山", state: "disputed" });
+        expect((yield* c.call(memories + "/" + row!.id + "/sources")).data).toMatchObject([
+          {
+            subject: "user",
+            conversation: u.split("/")[1],
+            request: turn.request_id,
+            quote: "鞍山",
+            quote_start: text.indexOf("鞍山"),
+          },
+        ]);
+      }),
+  );
+  it.effect(
+    "prevents forgotten atoms from hitching a ride on new history while retaining independent evidence",
+    () =>
+      Effect.gen(function* () {
+        const requests: string[] = [];
+        const c = yield* start(yield* fixture, {
+          config: analysisConfig,
+          fetch: async (url, init) => {
+            const decision = await fixtureAnalysis(url, init);
+            if (decision) return decision;
+            requests.push(await new Request(url, init).text());
+            return Response.json(completion);
+          },
+        });
+        const u = yield* c.create();
+        yield* c.send(u, "我喜欢铜雕");
+        yield* c.call(base + "dream", {});
+        const [item] = (yield* c.call(memories)).data as Item[];
+        yield* c.call(memories + "/" + item!.id, undefined, {}, undefined, "DELETE");
+        yield* c.send(u, "我喜欢铜雕和剪纸");
+        yield* c.call(base + "dream", {});
+        yield* c.send(u, "我的喜好");
+        expect(requests.at(-1)).toContain("剪纸");
+        expect(requests.at(-1)).not.toContain("铜雕");
+        expect((yield* c.call(memories)).data).toMatchObject([{ value: "剪纸", state: "active" }]);
+      }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 durable source selection", (it) => {
+  it.effect("keeps a queued withdrawal when a different source redacts its reply", () =>
+    Effect.gen(function* () {
+      const ready = Promise.withResolvers<void>(),
+        resume = Promise.withResolvers<void>();
+      const withdrawals: string[] = [];
+      const c = yield* start(yield* fixture, {
+        config: analysisConfig,
+        fetch: async (url, init) => {
+          const body = await new Request(url, init).json();
+          if (!body.text) return Response.json(completion);
+          const { user, assistant } = JSON.parse(body.input[0].content);
+          if (user === "排队") {
+            ready.resolve();
+            await resume.promise;
+          }
+          if (user === "我不再喜欢拼图了") {
+            withdrawals.push(assistant);
+            return structured({
+              act: "deny",
+              subject: "user",
+              field: "喜好",
+              quote: user,
+              value: "拼图",
+              previous: "",
+              assistant_span: "",
+            });
+          }
+          return (await fixtureAnalysis(url, init))!;
+        },
+      });
+      const u = yield* c.create();
+      yield* c.send(u, "我住在秦皇岛");
+      yield* c.send(yield* c.create(), "我喜欢拼图");
+      yield* c.call(base + "dream", {});
+      const [city] = (yield* c.call(memories)).data as Item[];
+      yield* c.send(yield* c.create(), "排队");
+      yield* Effect.promise(() => ready.promise);
+      try {
+        expect((yield* c.send(u, "我不再喜欢拼图了")).status).toBe(200);
+        expect(
+          (yield* c.call(memories + "/" + city!.id, undefined, {}, undefined, "DELETE")).status,
+        ).toBe(200);
+      } finally {
+        resume.resolve();
+      }
+      yield* c.call(base + "dream", {});
+      expect(withdrawals).toEqual([""]);
+      expect((yield* c.call(memories)).data).toMatchObject([{ value: "拼图", state: "disputed" }]);
+      expect((yield* c.call(base + "search", query("拼图"))).data).toEqual([]);
+    }),
+  );
+});

@@ -11,7 +11,8 @@ import { Failure } from "../config.ts";
 import { extract, feedback, type Candidate } from "./dream.ts";
 import { loadLexicon, makeIndex, type Claim } from "./search.ts";
 import { makeVault } from "./vault.ts";
-import { identity, multi, makeAliases } from "./identity.ts";
+import { bindEvidence, subject, type Grounded } from "./provenance.ts";
+import { factKey, identity, multi, makeAliases } from "./identity.ts";
 import { adjudicate } from "./arbitration.ts";
 import { sharedContext } from "./schema.ts";
 const encodeContext = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -19,7 +20,7 @@ const encodeContext = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 const missing = () => new Failure({ status: 404, detail: "memory_not_found" });
 const conflict = () => new Failure({ status: 409, detail: "stale_memory" });
 interface Source {
-  assistant_text: string;
+  assistant_text: string | null;
   provider: string;
   model: string;
   effort: string | null;
@@ -51,11 +52,13 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
   const expire = Effect.fn("Memory.expire")(function* (scope: string) {
     const expired = yield* sql<{
       slot: string;
+      kind: string;
+      value: string;
     }>`UPDATE claims SET state='retired',ended=CURRENT_TIMESTAMP
       WHERE state='approved' AND scope=${scope} AND NOT EXISTS (
         SELECT 1 FROM revisions WHERE claim=claims.id AND action='approved' AND expires>CURRENT_TIMESTAMP
-      ) RETURNING slot`;
-    for (const { slot } of expired) yield* fence(scope, slot);
+      ) RETURNING slot,kind,value`;
+    for (const c of expired) yield* fence(scope, factKey(c));
     if (expired.length) yield* bump(scope);
   });
   const epoch = Effect.fn("Memory.epoch")(function* (scope: string) {
@@ -74,21 +77,25 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     sql<Claim>`SELECT * FROM claims WHERE scope=${scope} ORDER BY rowid`;
   const sources = Effect.fn("Memory.sources")(function* (scope: string, id: string) {
     yield* find(scope, id);
-    return yield* sql`SELECT conversation,request,quote,quote_start,observed,basis,basis_start,act FROM evidence WHERE scope=${scope} AND claim=${id} ORDER BY rowid`;
+    const evidence = yield* sql<{
+      act: string | null;
+      conversation: string | null;
+    }>`SELECT conversation,request,quote,quote_start,observed,basis,basis_start,act FROM evidence WHERE scope=${scope} AND claim=${id} ORDER BY rowid`;
+    return evidence.map((e) => ({ ...e, subject: subject(e.act, e.conversation) }));
   });
   const link = (seq: number, scope: string, slot: string) =>
     sql`INSERT OR IGNORE INTO turn_links VALUES(${seq},${vault.tag(scope, slot)})`;
   const record = Effect.fn("Memory.record")(function* (
     scope: string,
     x: Candidate,
-    source?: Source,
+    origin?: { source: Source; proof: Grounded },
     prior?: string,
   ) {
     const { value, kind } = x;
-    const quote = x.excerpt ?? source?.user_text ?? value;
-    const offset = source?.user_text.indexOf(quote) ?? null;
-    const basisOffset = source && x.basis ? source.assistant_text.indexOf(x.basis) : null;
-    if (offset === -1 || basisOffset === -1) return yield* conflict();
+    const source = origin?.source;
+    const quote = origin?.proof.quote ?? value;
+    const offset = origin?.proof.start ?? null;
+    const basisOffset = origin?.proof.basisStart ?? null;
     const field = multi(x.slot.split("·")[0]!) ? x.slot.split("·")[0]! : x.slot;
     const rows = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} AND kind=${kind}
        AND (slot=${field} OR instr(slot,${field + "·"})=1)
@@ -101,29 +108,34 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     }
     const { slot, action, same, affected } = decision;
     const reflective = kind === "style" || kind === "interest";
-    const tag = vault.tag(scope, slot);
-    if (
-      vault.blocked.has(tag) ||
-      aliases(identity(slot, value)).some((k) => vault.blocked.has(vault.tag(scope, k)))
-    )
-      return;
+    const key = factKey({ kind, slot, value });
+    const tag = vault.tag(scope, key);
+    if (vault.forgotten(scope, { kind, slot, value }, quote, x.basis)) return;
     if (source) {
       if (reflective) yield* expire(scope);
       const [stale] =
         yield* sql`SELECT 1 FROM context_fences WHERE tag=${tag} AND through_seq>=${source.seq}`;
       if (stale && reflective) return;
-      yield* link(source.seq, scope, slot);
+      yield* link(source.seq, scope, key);
       yield* sql`INSERT OR IGNORE INTO turn_links SELECT seq,${tag} FROM turn_links WHERE tag=${"pending:" + source.seq}`;
       const [newer] =
         yield* sql`SELECT 1 FROM claims c JOIN evidence e ON e.claim=c.id JOIN turns t ON t.conversation_id=e.conversation AND t.request_id=e.request
       WHERE c.scope=${scope} AND c.slot=${slot} AND t.seq>${source.seq} LIMIT 1`;
       if (newer) return;
     }
+    let predecessor = decision.prior;
+    if (decision.historical && source) {
+      predecessor = uuid();
+      yield* sql`INSERT INTO claims(id,scope,kind,slot,value,origin,state,ended)
+       VALUES(${predecessor},${scope},${kind},${slot},${decision.historical},'user','retired',CURRENT_TIMESTAMP)`;
+      yield* sql`INSERT INTO evidence(scope,claim,conversation,request,quote,quote_start,observed,act)
+       VALUES(${scope},${predecessor},${source.conversation_id},${source.request_id},${quote},${offset},${source.created_at},'historical')`;
+    }
     const id = same?.id ?? uuid();
     // Materialize the successor before retiring its targets, in one writer transaction.
     if (!same)
       yield* sql`INSERT INTO claims(id,scope,kind,slot,value,origin,state,prior)
-    VALUES(${id},${scope},${kind},${slot},${value},${reflective ? "feedback" : source ? "user" : "confirmed"},${reflective ? "observed" : "disputed"},${reflective ? null : decision.prior})`;
+    VALUES(${id},${scope},${kind},${slot},${value},${reflective ? "feedback" : source ? "user" : "confirmed"},${reflective ? "observed" : "disputed"},${reflective ? null : predecessor})`;
     if (affected.length) {
       for (const key of new Set(affected.map((c) => c.slot))) yield* fence(scope, key);
       yield* bump(scope);
@@ -137,8 +149,9 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       yield* sql`UPDATE claims SET state='active' WHERE id=${id}`;
       yield* index.add(id);
     }
-    yield* sql`INSERT OR IGNORE INTO evidence(scope,claim,conversation,request,quote,quote_start,basis,basis_start,act,observed)
-   VALUES(${scope},${id},${source?.conversation_id ?? null},${source?.request_id ?? uuid()},${quote},${offset},${x.basis ?? null},${basisOffset},${!source ? (prior ? "correct" : "manual") : reflective ? "feedback" : x.denial ? "deny" : x.review ? "review" : x.replaces ? "replace" : "assert"},COALESCE(${source?.created_at ?? null},CURRENT_TIMESTAMP))`;
+    for (const claim of action === "withdraw" ? affected.map((c) => c.id) : [id])
+      yield* sql`INSERT OR IGNORE INTO evidence(scope,claim,conversation,request,quote,quote_start,basis,basis_start,act,observed)
+   VALUES(${scope},${claim},${source?.conversation_id ?? null},${source?.request_id ?? uuid()},${quote},${offset},${x.basis ?? null},${basisOffset},${!source ? (prior ? "correct" : "manual") : reflective ? "feedback" : x.denial ? "deny" : x.review ? "review" : x.replaces ? "replace" : "assert"},COALESCE(${source?.created_at ?? null},CURRENT_TIMESTAMP))`;
     if (reflective && source) {
       yield* sql`UPDATE evidence SET ref_tags=(SELECT coalesce(group_concat(tag),'') FROM turn_links
         WHERE seq=${source.seq} AND tag!=${tag} AND tag!=${sharedContext} AND tag NOT LIKE 'pending:%')
@@ -171,7 +184,7 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       yield* sql<Source>`SELECT t.*,c.persona ->> '$.id' scope,c.provider,c.model,c.effort,
        EXISTS(SELECT 1 FROM analysis_jobs a WHERE a.seq=t.seq) remote
        FROM dream_jobs j JOIN turns t ON j.seq=t.seq JOIN conversations c ON c.id=t.conversation_id
-       WHERE t.state='completed' AND t.error IS NULL ORDER BY j.seq LIMIT 1`;
+       WHERE t.state='completed' AND (t.error IS NULL OR (t.error='forgotten' AND t.user_text<>'')) ORDER BY j.seq LIMIT 1`;
     if (!source) {
       yield* sql`DELETE FROM turn_links WHERE tag IN (SELECT 'pending:'||seq FROM dream_jobs)`;
       yield* sql`DELETE FROM dream_jobs WHERE seq IN (SELECT seq FROM turns WHERE error IS NOT NULL OR state!='completed')`;
@@ -179,13 +192,14 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     }
     const [seen] =
       yield* sql`SELECT 1 FROM evidence WHERE scope=${source.scope} AND conversation=${source.conversation_id} AND request=${source.request_id} LIMIT 1`;
-    return { source, seen: !!seen, epoch: yield* epoch(source.scope) };
+    return { source, seen: !!seen };
   });
   const consolidate = Effect.gen(function* () {
     const work = yield* sql.withTransaction(next);
     if (!work) return false;
     const { source, seen } = work;
-    const { user_text: user, assistant_text: assistant, scope, seq } = source;
+    const { user_text: user, scope, seq } = source;
+    const assistant = source.assistant_text ?? "";
     let items: Candidate[] = [];
     let reason: string | undefined;
     if (!seen && source.remote) {
@@ -216,15 +230,29 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       Effect.gen(function* () {
         yield* vault.guard;
         const [valid] =
-          yield* sql`SELECT 1 FROM turns WHERE seq=${seq} AND state='completed' AND error IS NULL`;
-        if (valid && (yield* epoch(scope)) === work.epoch) {
+          yield* sql`SELECT 1 FROM turns t JOIN dream_jobs j USING(seq) JOIN conversations c ON c.id=t.conversation_id
+            WHERE t.seq=${seq} AND j.scope=${scope} AND c.persona ->> '$.id'=${scope}
+              AND t.conversation_id=${source.conversation_id} AND t.request_id=${source.request_id}
+              AND t.user_text=${user} AND t.state='completed'
+              AND (t.error IS NULL OR (t.error='forgotten' AND t.user_text<>''))`;
+        // Re-read the current target under the writer lock. A change elsewhere
+        // in the persona never consumes an otherwise valid withdrawal.
+        if (valid) {
+          const bound = items.map((x) => bindEvidence(x, user, assistant));
+          if (bound.includes(undefined)) reason = "ambiguous_evidence";
           if (reason)
             yield* sql`INSERT OR IGNORE INTO reflection_denials VALUES(${seq},${scope},${reason})`;
           const invalidated = new Set<string>();
-          for (const x of items) {
-            const saved = yield* record(scope, x, source);
-            if (saved?.invalidated) invalidated.add(saved.invalidated);
-          }
+          for (const group of bound)
+            for (const proof of group ?? []) {
+              if (proof.item.kind === "style" || proof.item.kind === "interest") {
+                const [intact] =
+                  yield* sql`SELECT 1 FROM turns WHERE seq=${seq} AND error IS NULL AND assistant_text=${assistant}`;
+                if (!intact) continue;
+              }
+              const saved = yield* record(scope, proof.item, { source, proof });
+              if (saved?.invalidated) invalidated.add(saved.invalidated);
+            }
           const [slot, ...others] = invalidated;
           if (slot) yield* vault.record(scope, slot, "invalidate", others, seq);
         }
@@ -285,10 +313,12 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} AND slot=${c.slot} AND state='approved'`;
     const receipt = yield* vault.record(
       scope,
-      c.slot,
+      factKey(c),
       action === "approved" ? "approve" : "rollback",
+      action === "approved" && old ? [factKey(old)] : [],
     );
-    yield* fence(scope, c.slot);
+    yield* fence(scope, factKey(c));
+    if (action === "approved" && old) yield* fence(scope, factKey(old));
     if (action === "approved" && old)
       yield* sql`UPDATE claims SET state='retired',ended=CURRENT_TIMESTAMP WHERE id=${old.id}`;
     if (action === "rolled_back" && c.prior)
@@ -318,7 +348,7 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
   });
   const forget = Effect.fn("Memory.forget")(function* (scope: string, id: string) {
     const c = yield* find(scope, id);
-    const receipt = yield* vault.record(scope, c.slot, "forget");
+    const receipt = yield* vault.record(scope, factKey(c), "forget");
     yield* bump(scope);
     return receipt;
   });
@@ -345,14 +375,16 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       yield* sql`INSERT OR IGNORE INTO turn_links SELECT ${seq},tag FROM turn_links WHERE seq IN ${sql.in(history)}`;
     // Link the incoming source before replying, even when Dreaming is behind.
     const reaction = feedback(q);
-    if (reaction && reaction !== "denied") yield* link(seq, scope, reaction.slot);
-    else for (const item of extract(q)) yield* link(seq, scope, item.slot);
+    if (reaction && reaction !== "denied") yield* link(seq, scope, factKey(reaction));
+    else
+      for (const x of extract(q))
+        for (const { item } of bindEvidence(x, q, "") ?? []) yield* link(seq, scope, factKey(item));
     if (!share) return "";
     const hits = yield* index.search(scope, q);
     const changes =
       yield* sql<Claim>`SELECT c.* FROM claims c JOIN revisions r ON r.claim=c.id WHERE c.scope=${scope}
     AND c.state='approved' AND r.action='approved' AND r.expires>CURRENT_TIMESTAMP ORDER BY r.rowid DESC LIMIT 4`;
-    for (const item of [...hits, ...changes]) yield* link(seq, scope, item.slot);
+    for (const item of [...hits, ...changes]) yield* link(seq, scope, factKey(item));
     if (hits.length || changes.length)
       yield* sql`INSERT OR IGNORE INTO turn_links VALUES(${seq},${sharedContext})`;
     const data = [...hits, ...changes].map(({ kind, slot, value, id }) => ({
@@ -375,6 +407,12 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     enqueue,
     notify,
     context,
+    canReplay: (scope: string, user: string, assistant: string) => {
+      if (!vault.blocked.size) return true;
+      if (vault.mentions(scope, user) || vault.mentions(scope, assistant)) return false;
+      // Earlier erase ledgers contain fact tags only.
+      return !extract(user).some((item) => vault.forgotten(scope, item, user));
+    },
     epoch,
     correct,
     forget,

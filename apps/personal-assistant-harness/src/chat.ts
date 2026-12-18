@@ -83,12 +83,16 @@ export const makeChat = Effect.fn("Chat.make")(function* (
     if (pending.length) return yield* conflict("conversation_busy");
     const scope = row.persona.id;
     const epoch = yield* memory.epoch(scope);
-    const recent = yield* sql<{ seq: number; user_text: string; assistant_text: string }>`
+    const turnsForHistory = yield* sql<{ seq: number; user_text: string; assistant_text: string }>`
       SELECT seq,user_text,assistant_text FROM turns WHERE conversation_id=${id}
       ${share ? sql`` : sql`AND NOT EXISTS (SELECT 1 FROM turn_links WHERE seq=turns.seq AND tag=${sharedContext})`}
       AND NOT EXISTS (SELECT 1 FROM turn_links l JOIN context_fences f USING(tag)
         WHERE l.seq=turns.seq AND l.seq<=f.through_seq)
+      AND NOT EXISTS (SELECT 1 FROM reflection_denials WHERE seq=turns.seq)
       AND state='completed' AND assistant_text IS NOT NULL ORDER BY seq DESC LIMIT ${chat.history_turns ?? 12}`;
+    const recent = turnsForHistory.filter((t) =>
+      memory.canReplay(scope, t.user_text, t.assistant_text),
+    );
     const [inserted] = yield* sql<{
       seq: number;
     }>`INSERT INTO turns(conversation_id,request_id,user_text,state) VALUES(${id},${key},${text},'pending') RETURNING seq`;

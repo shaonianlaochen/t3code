@@ -98,7 +98,7 @@ export function validateAnalysis(
     exact.value === normalize(value) &&
     !!exact.denial === (act === "deny")
   ) {
-    if (previous && verified[0]?.value !== normalize(previous)) return "invalid";
+    if (previous && exact.previous !== normalize(previous)) return "invalid";
     return verified;
   }
   if (verified.length) return "invalid";

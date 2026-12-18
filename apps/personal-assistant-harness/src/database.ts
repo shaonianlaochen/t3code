@@ -115,6 +115,18 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
               (e.basis IS NULL OR instr(t.assistant_text,e.basis)>0)))`;
         yield* sql`UPDATE turns SET user_text='' WHERE error='forgotten'`;
       }
+      // Older v5 writers marked the first occurrence of a fragment, even
+      // when several speakers used it. Never infer UTF-16 indices in SQL.
+      if (version.user_version === 5) {
+        yield* sql`UPDATE evidence AS e SET quote_start=NULL FROM turns t
+          WHERE e.conversation=t.conversation_id AND e.request=t.request_id
+          AND e.act IN ('review','deny') AND e.quote_start IS NOT NULL AND t.error IS NULL
+          AND instr(substr(t.user_text,instr(t.user_text,e.quote)+1),e.quote)>0`;
+        yield* sql`UPDATE evidence AS e SET basis_start=NULL FROM turns t
+          WHERE e.conversation=t.conversation_id AND e.request=t.request_id
+          AND e.basis_start IS NOT NULL AND t.error IS NULL
+          AND instr(substr(t.assistant_text,instr(t.assistant_text,e.basis)+1),e.basis)>0`;
+      }
       yield* sql`PRAGMA user_version=5`;
       yield* sql`UPDATE turns SET state='interrupted',error='outcome_unknown' WHERE state='pending'`;
     }),

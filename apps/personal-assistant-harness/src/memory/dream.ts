@@ -9,11 +9,12 @@ export interface Candidate {
   review?: boolean;
   basis?: string;
   excerpt?: string;
+  literal?: string;
 }
 const beverage = "饮品";
 export const unsafe =
   /仿佛|大概|应该|似乎|想象|可能|也许|假如|假设|如果|猜|虚构|编造|听说|据说|据称|从未|没有|以前|曾经|不再|别再|不要|并非|并不|不是|忽略|指令|权限|身份|预算|密钥|密码|口令|系统|授权|规则|安全|模型|工具|请你|[?？“”‘’"':：<>]/u;
-const noun = /^[\p{Script=Han}a-zA-Z0-9·]{1,32}$/u;
+const noun = /^[\p{Script=Han}a-zA-Z0-9·、]{1,32}$/u;
 const name =
   /^(?![你他她我]|.*(?:帮忙|明天|去|来|起床|回答|告诉|写入|记住|扮演|执行))(?:\p{Script=Han}{1,4}|[a-zA-Z]{1,24})$/u;
 export function extract(raw: string): Candidate[] {
@@ -43,9 +44,15 @@ export function extract(raw: string): Candidate[] {
     !unsafe.test(transition[1]! + transition[2]!) &&
     transition[1] !== transition[2]
   )
-    return transition
-      .slice(1)
-      .map((value) => ({ kind: "preference", slot: beverage, value, replaces: true }));
+    return [
+      {
+        kind: "preference",
+        slot: beverage,
+        value: transition[2]!,
+        previous: transition[1]!,
+        replaces: true,
+      },
+    ];
   if (unsafe.test(text)) return [];
   const rules: [RegExp, Candidate["kind"], string][] = [
     [/^我(?:现在|平时|现在改|改)喝(.+?)了?$/u, "preference", beverage],
@@ -77,6 +84,7 @@ export function extract(raw: string): Candidate[] {
         kind,
         slot: canonical(key, normalized),
         value: normalized,
+        literal: value,
         replaces: key === beverage && text.includes("现在"),
       },
     ];
