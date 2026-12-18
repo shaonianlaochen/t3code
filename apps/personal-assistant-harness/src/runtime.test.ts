@@ -304,14 +304,14 @@ effectIt.layer(NodeServices.layer)("M1 runtime", (it) => {
       const dir = yield* fixture;
       const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
       try {
-        db.exec("PRAGMA user_version=5");
+        db.exec("PRAGMA user_version=6");
       } finally {
         db.close();
       }
       expect(yield* Effect.flip(start(dir))).toBe("unsupported_database_version");
       const check = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3", { readOnly: true });
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(5);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
         expect(check.prepare("SELECT name FROM sqlite_master").all()).toEqual([]);
       } finally {
         check.close();
@@ -1593,5 +1593,106 @@ effectIt.layer(NodeServices.layer)("M2 arbitration", (it) => {
       ]);
       expect((yield* c.call(base + "search", query("喜好"))).data).toEqual([]);
     }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 evidence boundaries", (it) => {
+  it.effect(
+    "separates a mixed source from independent support, history and outgoing messages",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture,
+          dest = yield* fixture,
+          fs = yield* FileSystem.FileSystem;
+        const requests: string[] = [];
+        const mixed = "🌄我住在兰州，秋天我计划攀岩。";
+        const c = yield* start(dir, {
+          config: analysisConfig,
+          fetch: async (url, init) => {
+            const body = await new Request(url, init).json();
+            if (!body.text) {
+              requests.push(JSON.stringify(body));
+              return Response.json(completion);
+            }
+            const { user } = JSON.parse(body.input[0].content);
+            if (user !== mixed) return (await fixtureAnalysis(url, init))!;
+            return structured({
+              act: "assert",
+              field: "计划",
+              subject: "user",
+              quote: user,
+              value: "攀岩",
+              previous: "",
+              assistant_span: "",
+            });
+          },
+        });
+        const u = yield* c.create();
+        for (const [url, text] of [
+          [u, "我居住在兰州"],
+          [yield* c.create(), "我计划攀岩"],
+          [u, mixed],
+        ] as const) {
+          yield* c.send(url, text);
+          yield* c.call(base + "dream", {});
+        }
+        const [city, plan] = (yield* c.call(memories)).data as Item[];
+        const sources = memories + "/" + plan!.id + "/sources";
+        const backup = (yield* c.call(base + "backups", {})).data as Item;
+        const { head } = (yield* c.call(
+          memories + "/" + city!.id,
+          undefined,
+          {},
+          undefined,
+          "DELETE",
+        )).data as { head: string };
+        const expected = [
+          { quote: "我计划攀岩", quote_start: 0 },
+          { quote: "攀岩", quote_start: mixed.indexOf("攀岩") },
+        ];
+        expect((yield* c.call(sources)).data).toMatchObject(expected);
+        for (const path of [u, base + "export"])
+          expect(JSON.stringify((yield* c.call(path)).data)).not.toContain("兰州");
+        yield* c.send(u, "下一步计划");
+        expect(requests.at(-1)).not.toContain("兰州");
+        expect(requests.at(-1)).toContain("攀岩");
+        yield* c.close;
+        yield* fs.copy(dir + "/memory-vault", dest + "/memory-vault");
+        const after = yield* start(dest, { config: mock });
+        expect(
+          (yield* after.call(base + "restores", { id: backup.id, head, confirm: true })).data,
+        ).toEqual({ restored: 1 });
+        expect((yield* after.call(sources)).data).toMatchObject(expected);
+        expect(JSON.stringify((yield* after.call(base + "export")).data)).not.toContain("兰州");
+        expect((yield* after.call(base + "search", query("攀岩"))).data).toMatchObject([
+          { id: plan!.id },
+        ]);
+      }),
+  );
+});
+
+effectIt.layer(NodeServices.layer)("M2 upgrade", (it) => {
+  it.effect(
+    "isolates legacy v4 whole-turn quotes even when the original conversation is missing",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* fixture;
+        const c = yield* start(dir, { config: mock });
+        yield* c.send(yield* c.create(), "我计划进修");
+        yield* c.call(base + "dream", {});
+        yield* c.close;
+        const db = new NodeSqlite.DatabaseSync(dir + "/sessions.sqlite3");
+        try {
+          db.exec(`ALTER TABLE evidence DROP COLUMN quote_start;
+    ALTER TABLE evidence DROP COLUMN basis_start;
+    UPDATE evidence SET quote='我住在桂林，明年我计划进修。',conversation='legacy';
+    PRAGMA user_version=4;`);
+        } finally {
+          db.close();
+        }
+        const after = yield* start(dir, { config: mock });
+        expect(JSON.stringify((yield* after.call(base + "export")).data)).not.toContain("桂林");
+        expect((yield* after.call(memories)).data).toMatchObject([{ value: "进修" }]);
+      }),
   );
 });

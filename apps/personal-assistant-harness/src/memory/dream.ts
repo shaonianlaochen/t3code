@@ -8,6 +8,7 @@ export interface Candidate {
   previous?: string;
   review?: boolean;
   basis?: string;
+  excerpt?: string;
 }
 const beverage = "饮品";
 export const unsafe =

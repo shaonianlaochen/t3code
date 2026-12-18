@@ -74,7 +74,7 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     sql<Claim>`SELECT * FROM claims WHERE scope=${scope} ORDER BY rowid`;
   const sources = Effect.fn("Memory.sources")(function* (scope: string, id: string) {
     yield* find(scope, id);
-    return yield* sql`SELECT conversation,request,quote,observed,basis,act FROM evidence WHERE scope=${scope} AND claim=${id} ORDER BY rowid`;
+    return yield* sql`SELECT conversation,request,quote,quote_start,observed,basis,basis_start,act FROM evidence WHERE scope=${scope} AND claim=${id} ORDER BY rowid`;
   });
   const link = (seq: number, scope: string, slot: string) =>
     sql`INSERT OR IGNORE INTO turn_links VALUES(${seq},${vault.tag(scope, slot)})`;
@@ -85,6 +85,10 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
     prior?: string,
   ) {
     const { value, kind } = x;
+    const quote = x.excerpt ?? source?.user_text ?? value;
+    const offset = source?.user_text.indexOf(quote) ?? null;
+    const basisOffset = source && x.basis ? source.assistant_text.indexOf(x.basis) : null;
+    if (offset === -1 || basisOffset === -1) return yield* conflict();
     const field = multi(x.slot.split("·")[0]!) ? x.slot.split("·")[0]! : x.slot;
     const rows = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope} AND kind=${kind}
        AND (slot=${field} OR instr(slot,${field + "·"})=1)
@@ -133,8 +137,8 @@ export const makeMemory = Effect.fn("Memory.make")(function* (
       yield* sql`UPDATE claims SET state='active' WHERE id=${id}`;
       yield* index.add(id);
     }
-    yield* sql`INSERT OR IGNORE INTO evidence(scope,claim,conversation,request,quote,basis,act,observed)
-   VALUES(${scope},${id},${source?.conversation_id ?? null},${source?.request_id ?? uuid()},${source?.user_text ?? value},${x.basis ?? null},${!source ? (prior ? "correct" : "manual") : reflective ? "feedback" : x.denial ? "deny" : x.review ? "review" : x.replaces ? "replace" : "assert"},COALESCE(${source?.created_at ?? null},CURRENT_TIMESTAMP))`;
+    yield* sql`INSERT OR IGNORE INTO evidence(scope,claim,conversation,request,quote,quote_start,basis,basis_start,act,observed)
+   VALUES(${scope},${id},${source?.conversation_id ?? null},${source?.request_id ?? uuid()},${quote},${offset},${x.basis ?? null},${basisOffset},${!source ? (prior ? "correct" : "manual") : reflective ? "feedback" : x.denial ? "deny" : x.review ? "review" : x.replaces ? "replace" : "assert"},COALESCE(${source?.created_at ?? null},CURRENT_TIMESTAMP))`;
     if (reflective && source) {
       yield* sql`INSERT OR IGNORE INTO memory_dependencies SELECT ${scope},${id},tag FROM turn_links
         WHERE seq=${source.seq} AND tag!=${tag} AND tag!=${sharedContext} AND tag NOT LIKE 'pending:%'`;

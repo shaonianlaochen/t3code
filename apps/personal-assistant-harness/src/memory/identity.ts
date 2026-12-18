@@ -39,7 +39,12 @@ export function makeAliases(lexicon: Map<string, string[]>) {
 export type Aliases = ReturnType<typeof makeAliases>;
 
 // Compute the connected component, including earlier corrections in legacy snapshots.
-export function lineage(rows: readonly Claim[], seeds: Iterable<string>, aliases: Aliases) {
+export function lineage(
+  rows: readonly Claim[],
+  seeds: Iterable<string>,
+  aliases: Aliases,
+  derived: (key: string) => readonly string[],
+) {
   const edges = new Map<string, Set<string>>();
   function connect(from: string, to: string) {
     const group = edges.get(from) ?? new Set<string>();
@@ -53,8 +58,17 @@ export function lineage(rows: readonly Claim[], seeds: Iterable<string>, aliases
   }
   const keys = new Set(seeds);
   for (const key of keys) {
+    for (const dependent of derived(key)) keys.add(dependent);
     for (const alias of aliases(key)) keys.add(alias);
     for (const next of edges.get(key) ?? []) keys.add(next);
   }
   return keys;
+}
+
+export function spellings(slot: string, value: string, group: Aliases) {
+  const terms = new Set([value]);
+  for (const [variant, standard] of aliases) if (standard === value) terms.add(variant);
+  for (const key of group(identity(slot, value)))
+    if (key.includes("·")) terms.add(key.slice(key.indexOf("·") + 1));
+  return terms;
 }

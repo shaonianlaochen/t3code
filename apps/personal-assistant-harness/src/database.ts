@@ -62,7 +62,7 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
   );
   const sql = Context.get(context, SqlClient.SqlClient);
   const [version] = yield* sql<{ user_version: number }>`PRAGMA user_version`;
-  if (!version || version.user_version < 0 || version.user_version > 4)
+  if (!version || version.user_version < 0 || version.user_version > 5)
     return yield* Effect.fail("unsupported_database_version");
   const [mode] = yield* sql<{ journal_mode: string }>`PRAGMA journal_mode=WAL`;
   if (mode?.journal_mode !== "wal") return yield* Effect.fail("wal_unavailable");
@@ -101,7 +101,20 @@ export const openDatabase = Effect.fn("Harness.openDatabase")(function* (directo
           JOIN turns t USING(seq) JOIN evidence e ON t.conversation_id=e.conversation AND t.request_id=e.request
           JOIN claims c ON c.id=e.claim WHERE c.state='disputed' AND l.tag!=${sharedContext} GROUP BY l.tag`;
       }
-      yield* sql`PRAGMA user_version=4`;
+      if (version.user_version < 5) {
+        yield* sql`ALTER TABLE evidence ADD COLUMN quote_start INTEGER`;
+        yield* sql`ALTER TABLE evidence ADD COLUMN basis_start INTEGER`;
+        // A legacy whole-turn quote cannot prove which portion survived an earlier erase.
+        yield* sql`UPDATE evidence SET quote='',basis=NULL WHERE conversation IS NOT NULL AND EXISTS
+          (SELECT 1 FROM turns t WHERE t.conversation_id=evidence.conversation AND t.request_id=evidence.request AND t.error='forgotten')`;
+        yield* sql`UPDATE evidence AS e SET quote=CASE WHEN instr(e.quote,c.value)>0 THEN c.value ELSE '' END,
+            basis=NULL FROM claims c WHERE c.id=e.claim AND e.conversation IS NOT NULL AND
+            (c.origin!='feedback' OR NOT EXISTS(SELECT 1 FROM turns t WHERE t.conversation_id=e.conversation
+              AND t.request_id=e.request AND t.error IS NULL AND e.quote=t.user_text AND
+              (e.basis IS NULL OR instr(t.assistant_text,e.basis)>0)))`;
+        yield* sql`UPDATE turns SET user_text='' WHERE error='forgotten'`;
+      }
+      yield* sql`PRAGMA user_version=5`;
       yield* sql`UPDATE turns SET state='interrupted',error='outcome_unknown' WHERE state='pending'`;
     }),
   );

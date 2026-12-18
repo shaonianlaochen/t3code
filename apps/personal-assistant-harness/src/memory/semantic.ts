@@ -113,9 +113,10 @@ export function validateAnalysis(
             : "relationship";
   if (!user.includes("我") || /[？?“”「」]/u.test(user)) return [];
   if (act === "correct" && previous)
-    return [{ kind, slot, value: normalize(value), previous, review: true }];
-  if (act === "deny") return [{ kind, slot, value: normalize(value), denial: true }];
+    return [{ kind, slot, excerpt: value, value: normalize(value), previous, review: true }];
+  if (act === "deny")
+    return [{ kind, slot, excerpt: value, value: normalize(value), denial: true }];
   // Verbatim grounding alone cannot prove attribution. Require owner confirmation.
   if (unsafe.test(user) || /[不没否疑或若]/.test(user)) return [];
-  return [{ kind, slot, value: normalize(value), review: true }];
+  return [{ kind, slot, excerpt: value, value: normalize(value), review: true }];
 }

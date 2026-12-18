@@ -3,12 +3,14 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { Failure } from "../config.ts";
 import type { Claim } from "./search.ts";
 
-import { identity, lineage, type Aliases } from "./identity.ts";
+import { identity, lineage, spellings, type Aliases } from "./identity.ts";
 
+const encodeTerms = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 interface Entry {
   related?: string[];
   scope: string;
@@ -20,14 +22,19 @@ interface Ledger {
   id: string;
   entries: Entry[];
 }
+interface Dependency {
+  scope: string;
+  claim: string;
+  tag: string;
+}
 interface Snapshot {
-  version: 2 | 3;
+  version: 2 | 3 | 4;
   head?: string;
   scope: string;
   vault: string;
   watermark: number;
   claims: Claim[];
-  dependencies?: { scope: string; claim: string; tag: string }[];
+  dependencies?: Dependency[];
   evidence: { claim: string }[];
   revisions: { claim: string }[];
 }
@@ -114,7 +121,7 @@ function openFiles(directory: string, initialize: boolean) {
       if (
         data.scope !== scope ||
         data.vault !== ledger.id ||
-        (data.version !== 2 && data.version !== 3) ||
+        (data.version !== 2 && data.version !== 3 && data.version !== 4) ||
         (data.head !== undefined && data.head !== headAt(data.watermark)) ||
         data.watermark > ledger.entries.length
       )
@@ -147,22 +154,65 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     yield* sql`INSERT INTO memory_vault VALUES(${ledger.id},${ledger.entries.length},${vault.head()})`;
   const hashes = (e: Entry) => [e.tag, ...(e.related ?? [])];
   const blocked = new Set(ledger.entries.filter((e) => e.action === "forget").flatMap(hashes));
+  const dependencies = (scope: string) =>
+    sql<Dependency>`SELECT * FROM memory_dependencies WHERE scope=${scope}`;
+  const expand = (
+    scope: string,
+    rows: readonly Claim[],
+    seeds: Iterable<string>,
+    deps: readonly Dependency[],
+  ) => {
+    const owners = new Map(rows.map((c) => [c.id, c.slot]));
+    const derived = new Map<string, string[]>();
+    for (const d of deps) {
+      const owner = owners.get(d.claim);
+      if (owner && d.scope === scope) {
+        const targets = derived.get(d.tag) ?? [];
+        targets.push(owner);
+        derived.set(d.tag, targets);
+      }
+    }
+    return lineage(rows, seeds, aliases, (key) => derived.get(tag(scope, key)) ?? []);
+  };
+  const affected = (
+    scope: string,
+    rows: readonly Claim[],
+    tags: Set<string>,
+    deps: readonly Dependency[],
+  ) => {
+    const seeds = rows
+      .filter(
+        (c) =>
+          tags.has(tag(scope, c.slot)) ||
+          aliases(identity(c.slot, c.value)).some((key) => tags.has(tag(scope, key))),
+      )
+      .map((c) => c.slot);
+    // A dependency can outlive its source in a different snapshot.
+    const owners = new Map(rows.map((c) => [c.id, c.slot]));
+    for (const d of deps) {
+      const owner = owners.get(d.claim);
+      if (owner && d.scope === scope && tags.has(d.tag)) seeds.push(owner);
+    }
+    return expand(scope, rows, seeds, deps);
+  };
   const apply = Effect.fn("Memory.apply")(function* (entry: Entry, index: number) {
     const scope = entry.scope;
     if (entry.action === "forget") {
       const removed = new Set(hashes(entry));
       const rows = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope}`;
-      const slots = lineage(
-        rows,
-        rows
-          .filter(
-            (c) =>
-              removed.has(tag(scope, c.slot)) ||
-              aliases(identity(c.slot, c.value)).some((k) => removed.has(tag(scope, k))),
-          )
-          .map((c) => c.slot),
-        aliases,
-      );
+      const slots = affected(scope, rows, removed, yield* dependencies(scope));
+      const terms = new Set<string>();
+      for (const row of rows) {
+        if (!slots.has(row.slot)) continue;
+        for (const text of spellings(row.slot, row.value, aliases)) terms.add(text);
+      }
+      // Unlinked repetitions can occur in a different chat, or before the job runs.
+      // Keep independently grounded fragments, never the entire mixed source turn.
+      if (terms.size)
+        yield* sql`UPDATE turns SET user_text='',assistant_text=NULL,error='forgotten'
+        WHERE conversation_id IN (SELECT id FROM conversations WHERE persona ->> '$.id'=${scope})
+        AND EXISTS(SELECT 1 FROM json_each(${yield* encodeTerms([...terms])}) AS terms
+          WHERE instr(user_text,terms.value)>0 OR instr(assistant_text,terms.value)>0)`;
       for (const slot of slots) {
         removed.add(tag(scope, slot));
         yield* sql`UPDATE turns SET user_text='',assistant_text=NULL,error='forgotten'
@@ -204,16 +254,13 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     yield* guard;
 
     const rows = yield* sql<Claim>`SELECT * FROM claims WHERE scope=${scope}`;
-    const keys = lineage(rows, [slot, ...additional], aliases);
+    const keys = expand(
+      scope,
+      rows,
+      [slot, ...additional],
+      action === "forget" ? yield* dependencies(scope) : [],
+    );
     const related = new Set([...keys].map((key) => tag(scope, key)));
-    if (action === "forget") {
-      const deps = yield* sql<{
-        slot: string;
-        tag: string;
-      }>`SELECT c.slot,d.tag FROM memory_dependencies d JOIN claims c ON c.id=d.claim WHERE c.scope=${scope}`;
-      for (const hash of related)
-        for (const d of deps) if (d.tag === hash) related.add(tag(scope, d.slot));
-    }
     const entry = {
       scope,
       tag: tag(scope, slot),
@@ -242,18 +289,12 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
       claim: string;
     }>`SELECT * FROM revisions WHERE scope=${scope} ORDER BY rowid`;
     return {
-      version: 3 as const,
+      version: 4 as const,
       scope,
       vault: ledger.id,
       watermark: ledger.entries.length,
       claims: [...claims],
-      dependencies: [
-        ...(yield* sql<{
-          scope: string;
-          claim: string;
-          tag: string;
-        }>`SELECT * FROM memory_dependencies WHERE scope=${scope}`),
-      ],
+      dependencies: [...(yield* dependencies(scope))],
       evidence: [...evidence],
       revisions: [...revisions],
     };
@@ -270,28 +311,8 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
     if (existing.length)
       return yield* new Failure({ status: 409, detail: "restore_requires_empty_memory" });
     const stale = new Set([...blocked, ...ledger.entries.slice(data.watermark).flatMap(hashes)]);
-    const affected = (tags: Set<string>) =>
-      lineage(
-        data.claims,
-        data.claims
-          .filter(
-            (c) =>
-              tags.has(tag(scope, c.slot)) ||
-              aliases(identity(c.slot, c.value)).some((k) => tags.has(tag(scope, k))),
-          )
-          .map((c) => c.slot),
-        aliases,
-      );
-    const invalidSlots = affected(stale);
-    const dependencies = data.dependencies ?? [];
-    for (const slot of invalidSlots) stale.add(tag(scope, slot));
-    for (const hash of stale)
-      for (const d of dependencies) {
-        if (d.tag === hash) {
-          const owner = data.claims.find((c) => c.id === d.claim);
-          if (owner) stale.add(tag(scope, owner.slot));
-        }
-      }
+    const deps = data.dependencies ?? [];
+    for (const slot of affected(scope, data.claims, stale, deps)) stale.add(tag(scope, slot));
     const legacyErasure =
       data.version === 2 && ledger.entries.some((e) => e.scope === scope && e.action === "forget");
     // A v2 backup taken after a legacy erase may have lost the only edge to an orphan.
@@ -314,10 +335,12 @@ export const makeVault = Effect.fn("Memory.vault")(function* (
       if (ids.has(e.claim)) yield* sql`INSERT INTO evidence ${sql.insert(e)}`;
     for (const r of data.revisions)
       if (ids.has(r.claim)) yield* sql`INSERT INTO revisions ${sql.insert(r)}`;
-    for (const d of dependencies)
+    for (const d of deps)
       if (ids.has(d.claim)) yield* sql`INSERT INTO memory_dependencies ${sql.insert({ ...d })}`;
     if (legacyErasure) {
-      const missing = [...affected(blocked)].filter((key) => !blocked.has(tag(scope, key)));
+      const missing = [...affected(scope, data.claims, blocked, deps)].filter(
+        (key) => !blocked.has(tag(scope, key)),
+      );
       if (missing.length) yield* record(scope, missing[0]!, "forget", missing.slice(1));
     }
     return claims;
