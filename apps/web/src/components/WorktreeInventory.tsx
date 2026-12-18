@@ -440,7 +440,10 @@ export function WorktreeInventoryButton({
         <FolderGit2Icon />
         {!compact && label}
       </DialogTrigger>
-      <DialogPopup className={graph !== null ? "max-w-5xl" : undefined}>
+      <DialogPopup
+        variant={graph !== null ? "solid" : "default"}
+        className={graph !== null ? "max-w-5xl" : undefined}
+      >
         <DialogHeader>
           <DialogTitle>
             {graph !== null
