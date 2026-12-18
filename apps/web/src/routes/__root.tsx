@@ -52,11 +52,12 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
+import { browserSessionGuardAtom } from "../state/primaryEnvironment";
 import { GUEST_PAGE_PATH } from "../guestPage";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
 import { readProject } from "../state/entities";
 
@@ -154,6 +155,11 @@ function RootRouteView() {
   );
 }
 
+function BrowserSessionGuard() {
+  useAtomMount(browserSessionGuardAtom);
+  return null;
+}
+
 function RootRouteBranch() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
@@ -226,6 +232,7 @@ function RootRouteBranch() {
 
   return (
     <>
+      {primaryEnvironmentAuthenticated && !isElectron ? <BrowserSessionGuard /> : null}
       <ChatGptWelcomeCoordinator />
       {isWelcome ? (
         <>

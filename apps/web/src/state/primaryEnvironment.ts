@@ -1,7 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
+import { checkDisconnectedBrowserSession } from "../environments/primary/auth";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 
 export const primaryEnvironmentIdAtom = Atom.make((get) => {
@@ -12,6 +13,16 @@ export const primaryEnvironmentIdAtom = Atom.make((get) => {
   }
   return null;
 }).pipe(Atom.withLabel("web-primary-environment-id"));
+
+export const browserSessionGuardAtom = Atom.make((get) => {
+  const id = get(primaryEnvironmentIdAtom);
+  if (id === null) return;
+  const state = AsyncResult.getOrElse(get(environmentCatalog.stateAtom(id)), () => null);
+  if (state?.phase !== "backoff" && state?.phase !== "blocked") return;
+  const controller = new AbortController();
+  get.addFinalizer(() => controller.abort());
+  void checkDisconnectedBrowserSession(controller.signal);
+});
 
 export const hostEnvironmentIdAtom = Atom.make<string | null>(null).pipe(
   Atom.keepAlive,

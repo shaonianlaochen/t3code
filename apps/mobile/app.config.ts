@@ -338,6 +338,8 @@ const config: ExpoConfig = {
   ...(!localAlerts && { web: { favicon: variant.assets.appIcon } }),
   plugins: [
     "expo-asset",
+    // All variants share the slug. Only register the variant's explicit scheme.
+    ["expo-dev-client", { addGeneratedScheme: false }],
     [
       "expo-font",
       {
