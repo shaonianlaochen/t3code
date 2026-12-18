@@ -1,3 +1,4 @@
+import { checkStateOwner } from "@t3tools/shared/distributionHome";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -154,7 +155,7 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
 
     // A file the server rejects reads as the defaults, so Off, as the server would read it.
     const rejected = yield* fs.makeTempDirectoryScoped({ prefix: "t3-feedback-cli-" });
-    yield* fs.makeDirectory(path.join(rejected, "userdata"), { recursive: true });
+    checkStateOwner(path.join(rejected, "userdata"), true);
     yield* fs.writeFileString(
       path.join(rejected, "userdata", "settings.json"),
       '{"agentFeedback":{"mode":"auto"},"providers":1}',
@@ -163,7 +164,7 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
 
     // On, a damaged database is one line too.
     const damaged = yield* fs.makeTempDirectoryScoped({ prefix: "t3-feedback-cli-" });
-    yield* fs.makeDirectory(path.join(damaged, "userdata"), { recursive: true });
+    checkStateOwner(path.join(damaged, "userdata"), true);
     yield* turnOn(damaged);
     yield* fs.writeFileString(path.join(damaged, "userdata", "statev2.sqlite"), "not a database");
     yield* expectOneLine(["list"], damaged, "Could not read this machine's feedback reports: ");

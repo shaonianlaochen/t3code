@@ -544,6 +544,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
       );
 
+      assert.notProperty(release.dmg as object, "background");
       assert.isNull(preview.publish);
       assert.isNull(previewChannel.publish);
       assert.isNull(release.publish);

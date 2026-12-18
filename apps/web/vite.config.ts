@@ -1,3 +1,4 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- The synchronous Vite bundle hook reads the exact repository notices.
 import * as NodeFS from "node:fs";
 import { brand, runtime } from "@t3tools/shared/distribution";
 import * as NodeURL from "node:url";

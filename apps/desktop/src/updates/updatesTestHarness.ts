@@ -180,6 +180,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   );
 
   const layerEnvironment = DesktopEnvironment.layer({
+    claimProfile: true,
     dirname: "/repo/apps/desktop/src",
     homeDirectory: `/tmp/t3-desktop-updates-home-${process.pid}`,
     platform: options.platform ?? "darwin",
