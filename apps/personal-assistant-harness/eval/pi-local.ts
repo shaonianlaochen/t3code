@@ -12,6 +12,11 @@ export const localTarget = Object.freeze({
   effort: "off",
 } as const);
 const maxTokens = 384;
+
+// The shared wire schema lists fact and Reflection fields in a single enum.
+const analysisInstructions = `${instructions}
+按陈述主体选择字段。subject=user 的事实断言、更正或撤回使用对应的用户事实字段，个人兴趣爱好和偏好归入 field=喜好，assistant_span 留空。
+仅当 act=feedback 且 subject=interaction 时才可使用 field=兴趣 或 field=表达方式，并须在 assistant_span 引用获得用户肯定的助手原文。`;
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const wireUsage = Schema.Struct({
@@ -284,6 +289,8 @@ export function localPi(
     respond: (persona: Persona, input: readonly Message[]) =>
       invoke("chat", persona.instructions, input),
     analyze: (_seq: number, user: string, assistant: string) =>
-      invoke("analysis", instructions, [{ role: "user", content: encode({ user, assistant }) }]),
+      invoke("analysis", analysisInstructions, [
+        { role: "user", content: encode({ user, assistant }) },
+      ]),
   };
 }

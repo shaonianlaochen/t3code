@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { inspectCodex, type Discovery } from "../eval/codex-offline.ts";
 import { localPi, type PiStream } from "../eval/pi-local.ts";
+import { format } from "./memory/semantic.ts";
 import { probe } from "../eval/pi-probe.ts";
 
 const host = "172.18.0.2";
@@ -23,7 +24,7 @@ const usage = {
   prompt_tokens_details: { cached_tokens: 4 },
 };
 
-function fixture(mode = "valid") {
+function fixture(mode = "valid", analysis = observation) {
   const requests: RequestInit[] = [];
   const transport: typeof fetch = async (url, init) => {
     if (String(url).endsWith("/models"))
@@ -57,7 +58,7 @@ function fixture(mode = "valid") {
               ? {}
               : mode === "ignore"
                 ? { ...observation, act: "ignore" }
-                : observation,
+                : analysis,
           )
         : "记得你喜欢折纸。";
     yield { type: "text_delta", delta: text.slice(0, 2) };
@@ -114,6 +115,23 @@ it("passes only text to the pinned local endpoint, grounds a fact and reads it a
     }
   }
 });
+it("describes user preferences and reflection separately without changing the wire schema", async () => {
+  const f = fixture();
+  await probe(host, f.stream, f.transport);
+  const { messages, response_format } = JSON.parse(String(f.requests[1]?.body));
+  expect(response_format.json_schema.schema).toEqual(format.schema);
+  expect(messages[0].content).toMatch(/subject=user[^。\n]*field=喜好/u);
+  expect(messages[0].content).toMatch(/act=feedback[^。\n]*field=兴趣[^。\n]*field=表达方式/u);
+  expect(messages[0].content).not.toContain(observation.value);
+});
+it.each(["兴趣", "表达方式"])(
+  "rejects a user assertion in the reflection field %s without remapping it",
+  async (field) => {
+    const f = fixture("valid", { ...observation, field });
+    expect((await probe(host, f.stream, f.transport)).stage).toBe("invalid_analysis");
+    expect(f.requests).toHaveLength(2);
+  },
+);
 it.each([
   ["invalid", "invalid_analysis"],
   ["ignore", "no_claim"],
