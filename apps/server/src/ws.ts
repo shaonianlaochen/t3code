@@ -1595,6 +1595,10 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const acpRegistryBlocked = ManagedProviders.disallowedDriverReason(
+        serverSettings.managedPolicy,
+        ProviderDriverKind.make("acpRegistry"),
+      );
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -2494,25 +2498,29 @@ export const layerWsRpc = (
             deferNetworkDiscovery: false,
           }),
         [WS_METHODS.serverSearchAcpRegistry]: (input) =>
-          acpRegistryCatalog
-            .search(input)
-            .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError)),
+          acpRegistryBlocked === undefined
+            ? acpRegistryCatalog
+                .search(input)
+                .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError))
+            : Effect.fail(
+                new AcpRegistryOperationError({
+                  reason: "registry_unavailable",
+                  message: acpRegistryBlocked,
+                }),
+              ),
         [WS_METHODS.serverPrepareAcpRegistryAgent]: (input) =>
           Effect.annotateCurrentSpan({ "acp_registry.agent_id": input.agentId }).pipe(
-            Effect.andThen(
-              Effect.suspend(() => {
-                const blocked = ManagedProviders.disallowedDriverReason(
-                  serverSettings.managedPolicy,
-                  ProviderDriverKind.make("acpRegistry"),
-                );
-                return blocked === undefined
-                  ? acpRegistryCatalog
-                      .prepare(input)
-                      .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError))
-                  : Effect.fail(
-                      new AcpRegistryOperationError({ reason: "install_failed", message: blocked }),
-                    );
-              }),
+            Effect.andThen(() =>
+              acpRegistryBlocked === undefined
+                ? acpRegistryCatalog
+                    .prepare(input)
+                    .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError))
+                : Effect.fail(
+                    new AcpRegistryOperationError({
+                      reason: "install_failed",
+                      message: acpRegistryBlocked,
+                    }),
+                  ),
             ),
           ),
         [WS_METHODS.serverUninstallAcpRegistryManagedBinary]: (input) =>
