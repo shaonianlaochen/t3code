@@ -26,7 +26,8 @@ const diffOptions = [
   "--no-color",
   "--no-ext-diff",
   "--no-textconv",
-  "--ignore-submodules=all",
+  "--ignore-submodules=dirty",
+  "--submodule=short",
   "--find-renames",
 ];
 
@@ -41,6 +42,7 @@ export const readGitGraph = Effect.fn("readGitGraph")(function* (
     args: string[],
     options?: { stdin?: string; optional?: boolean; patch?: boolean },
   ) {
+    const partial = options?.patch === true || args[0] === "log";
     const result = yield* git
       .execute({
         operation,
@@ -49,19 +51,23 @@ export const readGitGraph = Effect.fn("readGitGraph")(function* (
         env: { GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" },
         allowNonZeroExit: true,
         timeoutMs: 5000,
-        maxOutputBytes: options?.patch ? 96 * 1024 : 1024 * 1024,
+        appendTruncationMarker: partial,
+        maxOutputBytes: options?.patch
+          ? 96 * 1024
+          : args[0] === "for-each-ref"
+            ? 4 * 1024 * 1024
+            : 1024 * 1024,
         ...(options?.stdin !== undefined ? { stdin: options.stdin } : {}),
       })
       .pipe(Effect.mapError(unavailable));
-    if (
-      (result.stdoutTruncated && !options?.patch) ||
-      (result.exitCode !== 0 && !options?.optional)
-    )
+    if ((result.stdoutTruncated && !partial) || (result.exitCode !== 0 && !options?.optional))
       return yield* unavailable();
     return result;
   });
   const offset = input.offset ?? 0;
-  if ((offset || input.detail) && !input.snapshot) return yield* unavailable();
+  const refOffset = input.refOffset ?? 0;
+  if (refOffset && input.detail) return yield* unavailable();
+  if ((offset || refOffset || input.detail) && !input.snapshot) return yield* unavailable();
   const info = yield* run([
     "for-each-ref",
     "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(symref)",
@@ -103,6 +109,11 @@ export const readGitGraph = Effect.fn("readGitGraph")(function* (
     : null;
   const baseline = refs.find((ref) => ref.name === (input.baseline ?? remoteMain));
   if ((selected && !focus) || (input.baseline && !baseline)) return yield* unavailable();
+  const stdin = (focus ? [focus] : [...tips]).join("\n") + "\n";
+  const roots =
+    shallow && (tips.size || focus)
+      ? (yield* run(["rev-list", "--max-parents=0", "--stdin"], { stdin })).stdout
+      : null;
   const fingerprint = yield* encodeFingerprint([
     input.projectId,
     input.repository,
@@ -114,13 +125,13 @@ export const readGitGraph = Effect.fn("readGitGraph")(function* (
     registrations,
     shallow,
     selected,
-    baseline?.name,
+    roots,
   ]).pipe(Effect.mapError(unavailable));
   const snapshot = Hex.encode(yield* digest.digest(Digest.sha256, encoder.encode(fingerprint)));
   if (input.snapshot && input.snapshot !== snapshot) return yield* unavailable();
   const commits: GraphCommit[] = [];
   let next: number | null = null;
-  if (tips.size || focus) {
+  if ((!refOffset || offset) && (tips.size || focus)) {
     const log = yield* run(
       [
         "log",
@@ -133,15 +144,18 @@ export const readGitGraph = Effect.fn("readGitGraph")(function* (
         "--max-count=101",
         "--stdin",
       ],
-      { stdin: (focus ? [focus] : [...tips]).join("\n") + "\n" },
+      { stdin },
     );
     let used = 0;
-    for (const line of log.stdout.split("\n")) {
+    const records = log.stdout.split("\n");
+    // A partial final record can be retried on the next page, unless the first subject alone fills the buffer.
+    if (log.stdoutTruncated && records.length > 1) records.pop();
+    for (const line of records) {
       if (!line) continue;
       const [hash, parents, time, title] = line.split("\0");
       if (!hash || !isId(hash) || parents === undefined || !time || title === undefined)
         return yield* unavailable();
-      const subject = Array.from(title).slice(0, 240).join("");
+      const subject = Array.from(title.slice(0, 482)).slice(0, 240).join("");
       const commit = {
         hash,
         parents: parents ? parents.split(" ") : [],
@@ -157,6 +171,7 @@ export const readGitGraph = Effect.fn("readGitGraph")(function* (
       }
       commits.push(commit);
     }
+    if (log.stdoutTruncated) next = offset + commits.length;
   }
   let detail: GitGraphPage["detail"] = null;
   if (input.detail) {
@@ -201,13 +216,35 @@ export const readGitGraph = Effect.fn("readGitGraph")(function* (
               ? ["ls-files", "--others", "--exclude-standard", "--"]
               : ["diff", ...diffOptions, ...(kind === "staged" ? ["--cached", hash] : []), "--"];
     const diff = args ? yield* run(args, { patch: true }) : null;
+    let patch = diff?.stdout ?? null;
+    while (patch && bytes(patch) > 224 * 1024) patch = patch.slice(0, Math.floor(patch.length / 2));
     detail = {
       ahead,
       behind,
       base,
-      patch: diff?.stdout ?? null,
-      truncated: diff?.stdoutTruncated ?? false,
+      patch,
+      truncated: !!diff && (diff.stdoutTruncated || patch !== diff.stdout),
     };
+  }
+  const visible: typeof refs = [];
+  let nextRef: number | null = null;
+  if (!detail) {
+    const hashes = new Set(commits.map((c) => c.hash));
+    const priority = new Set([selected, branch, remoteMain, baseline?.name]);
+    const candidates = offset
+      ? refs.filter((r) => hashes.has(r.hash))
+      : [...refs.filter((r) => priority.has(r.name)), ...refs.filter((r) => !priority.has(r.name))];
+    let size = 0;
+    for (let i = refOffset; i < candidates.length; i++) {
+      const ref = candidates[i]!;
+      size += bytes(ref) + 1;
+      if (size > 96 * 1024 || visible.length >= 500) {
+        if (!visible.length) return yield* unavailable();
+        nextRef = i;
+        break;
+      }
+      visible.push(ref);
+    }
   }
   const page: GitGraphPage = {
     snapshot,
@@ -216,8 +253,9 @@ export const readGitGraph = Effect.fn("readGitGraph")(function* (
     branch,
     remoteMain,
     shallow,
-    refs: offset || detail ? [] : refs,
-    commits: detail ? [] : commits,
+    refs: visible,
+    nextRef,
+    commits: detail || refOffset ? [] : commits,
     next,
     detail,
   };

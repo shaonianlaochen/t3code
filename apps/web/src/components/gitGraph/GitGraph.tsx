@@ -69,6 +69,7 @@ function Track({
 
 export function GitGraph(props: Props) {
   const [focus, setFocus] = useState(props.target.input.focus ?? "");
+  const [baseline, setBaseline] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [localMain, setLocalMain] = useState("");
   const [production, setProduction] = useState("");
@@ -76,6 +77,8 @@ export function GitGraph(props: Props) {
     <History
       {...props}
       key={JSON.stringify([focus, version])}
+      baseline={baseline}
+      setBaseline={setBaseline}
       focus={focus}
       setFocus={setFocus}
       localMain={localMain}
@@ -84,6 +87,7 @@ export function GitGraph(props: Props) {
       setProduction={setProduction}
       refresh={() => {
         props.onRefresh();
+        setBaseline(null);
         setFocus("");
         setVersion(version + 1);
       }}
@@ -99,12 +103,16 @@ function History({
   currentPath,
   focus,
   setFocus,
+  baseline,
+  setBaseline,
   localMain,
   setLocalMain,
   production,
   setProduction,
   refresh,
 }: Props & {
+  baseline: string | null;
+  setBaseline: (value: string | null) => void;
   focus: string;
   setFocus: (value: string) => void;
   localMain: string;
@@ -117,7 +125,8 @@ function History({
   const locale = useLocale();
   const [pages, setPages] = useState<GitGraphPage[]>([]);
   const [selection, setSelection] = useState<string | null>(null);
-  const [baseline, setBaseline] = useState<string | null>(null);
+  const [initialBase] = useState(baseline);
+  const [refPages, setRefPages] = useState<GitGraphPage[]>([]);
   const list = useRef<LegendListRef>(null);
   const first = pages[0];
   const offset = pages.at(-1)?.next ?? 0;
@@ -126,7 +135,7 @@ function History({
     ...(target.input.repository ? { repository: target.input.repository } : {}),
     ...(target.input.checkout ? { checkout: target.input.checkout } : {}),
     ...(focus ? { focus } : {}),
-    ...(baseline ? { baseline } : {}),
+    ...(initialBase ? { baseline: initialBase } : {}),
   };
   const query = useEnvironmentQuery(
     reviewEnvironment.graph({
@@ -135,7 +144,28 @@ function History({
     }),
   );
   const current = query.error || query.isPending ? null : query.data;
-  const info = first ?? current;
+  const initial = first ?? current;
+  const refCursor = refPages.at(-1);
+  const extra = useEnvironmentQuery(
+    refCursor?.nextRef != null
+      ? reviewEnvironment.graph({
+          environmentId: target.environmentId,
+          input: { ...input, snapshot: refCursor.snapshot, refOffset: refCursor.nextRef },
+        })
+      : null,
+  );
+  const refPage =
+    !refCursor || extra.error || extra.isPending || extra.data?.snapshot !== initial?.snapshot
+      ? null
+      : extra.data;
+  const info =
+    initial && refCursor?.snapshot === initial.snapshot
+      ? {
+          ...initial,
+          refs: [...refPages, ...(refPage ? [refPage] : [])].flatMap((p) => p.refs),
+          nextRef: refPage?.nextRef ?? null,
+        }
+      : initial;
   const rows = [...pages, ...(current ? [current] : [])].flatMap((p) => p.commits);
   const layout = layoutHistory(rows);
   const branches = new Map<string, string[]>();
@@ -144,7 +174,8 @@ function History({
     names.push(ref.name);
     branches.set(ref.hash, names);
   }
-  const menu = (info?.refs ?? []).map(({ name }) => ({
+  const menu = (info?.refs ?? []).map(({ name, hash }) => ({
+    hash,
     value: name,
     label:
       (name === localMain
@@ -161,22 +192,20 @@ function History({
   }));
   const base = baseline ?? info?.remoteMain ?? "";
   const chosen =
-    rows.find((c) => c.hash === selection) ?? rows.find((c) => c.hash === info?.head) ?? rows[0];
+    rows.find((c) => c.hash === selection) ??
+    (focus ? rows[0] : (first ?? current)?.commits.find((c) => c.hash === info?.head)) ??
+    rows[0];
   const index = chosen ? rows.indexOf(chosen) : 0;
   const pageOffset = pages.reduce(
     (acc, p) => (p.next !== null && p.next <= index ? p.next : acc),
     0,
   );
-  const changeBase = (value: string) => {
-    setBaseline(value || null);
-    setPages([]);
-    setSelection(null);
-  };
   const pick = (c: GraphCommit) => setSelection(c.hash);
   const currentTree = trees.find((t) => t.path === currentPath);
   const active = focus || "";
   const local = menu.find((ref) => ref.value === localMain);
-  const hashValid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(production);
+  const compareBranch = selection === null && focus.startsWith("refs/") && !!base;
+  const hashValid = !/^0+$/.test(production) && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(production);
   return (
     <section className="space-y-3 text-sm">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex">
@@ -214,14 +243,24 @@ function History({
               ...(!info?.remoteMain ? [{ value: "", label: gt("Choose baseline") }] : []),
               ...menu,
             ]}
-            onChange={changeBase}
+            onChange={(value) => setBaseline(value || null)}
           />
         </div>
         <Button variant="ghost" size="icon-sm" aria-label={gt("Refresh graph")} onClick={refresh}>
           <RefreshCwIcon />
         </Button>
       </div>
-      {query.error && (
+      {info?.nextRef != null && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setRefPages([...refPages, refPage ?? info])}
+        >
+          {gt("Load more branches and tags")}
+        </Button>
+      )}
+      {refCursor && extra.isPending && <p>{gt("Loading…")}</p>}
+      {(query.error || extra.error) && (
         <p role="alert">{gt("History changed, unavailable or too large. Refresh the graph.")}</p>
       )}
       {info && !query.error && (
@@ -302,7 +341,8 @@ function History({
                               <>{gt("Current worktree")} · </>
                             )}
                             {names.length
-                              ? names.map(shortRef).join(" · ")
+                              ? names.slice(0, 3).map(shortRef).join(" · ") +
+                                (names.length > 3 ? " …" : "")
                               : new Date(c.time * 1000).toLocaleDateString(locale)}
                           </span>
                         </span>
@@ -329,17 +369,21 @@ function History({
             </div>
             {chosen && (
               <GraphDetails
-                key={chosen.hash + info.snapshot}
+                key={chosen.hash + info.snapshot + String(compareBranch)}
+                compareBranch={compareBranch}
                 target={{
                   environmentId: target.environmentId,
-                  input: { ...input, snapshot: info.snapshot, offset: pageOffset },
+                  input: {
+                    ...input,
+                    baseline: base,
+                    snapshot: info.snapshot,
+                    offset: pageOffset,
+                  },
                 }}
                 commit={chosen}
                 info={info}
                 baseline={base}
-                names={menu
-                  .filter((m) => branches.get(chosen.hash)?.includes(m.value))
-                  .map((m) => m.label)}
+                names={menu.filter((m) => m.hash === chosen.hash).map((m) => m.label)}
                 trees={trees.filter((t) => t.head === chosen.hash)}
                 onTree={onTree}
                 onOpen={onOpen}

@@ -399,3 +399,95 @@ it.live("does not infer merge status across shallow or unrelated histories", () 
     expect(range.detail).toMatchObject({ ahead: null, behind: null, base: null, patch: null });
   }).pipe(Effect.provide(fixture)),
 );
+
+it.live("continues through large reference sets and subjects, preserving gitlink changes", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const root = dir + "/project";
+    yield* fs.makeDirectory(root);
+    const run = (args: string[], stdin?: string) =>
+      git
+        .execute({
+          cwd: root,
+          operation: "graph.references",
+          args: ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args],
+          ...(stdin ? { stdin } : {}),
+        })
+        .pipe(Effect.map((r) => r.stdout.trim()));
+    const projectId = ProjectId.make("project");
+    const service = yield* inspector(dir, root, projectId);
+    const input = { projectId, repository: root };
+    yield* run(["init", "-b", "main"]);
+    yield* run(["commit", "--allow-empty", "-m", "first"]);
+    const first = yield* run(["rev-parse", "HEAD"]);
+    yield* run(["update-index", "--add", "--cacheinfo", "160000", first, "lib"]);
+    yield* run(["commit", "-m", "gitlink"]);
+    const second = yield* run(["rev-parse", "HEAD"]);
+    yield* run(["update-ref", "refs/remotes/origin/main", second]);
+    yield* run(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+    yield* run(["update-index", "--cacheinfo", "160000", second, "lib"]);
+    const staged = yield* service.graph(input);
+    const preview = yield* service.graph({
+      ...input,
+      snapshot: staged.snapshot,
+      detail: { hash: second, kind: "staged", parent: 0 },
+    });
+    expect(preview.detail?.patch).toContain("+Subproject commit " + second);
+    yield* run(["commit", "--quiet", "-F", "-"], "界".repeat(360000));
+    const tip = yield* run(["rev-parse", "HEAD"]);
+    yield* run(
+      ["update-ref", "--stdin"],
+      Array.from(
+        { length: 3000 },
+        (_, i) => "create refs/remotes/origin/work-" + i + " " + second + "\n",
+      ).join(""),
+    );
+    const page = yield* service.graph(input);
+    expect(page.commits).toHaveLength(1);
+    expect(page.commits[0]).toMatchObject({
+      hash: tip,
+      parents: [second],
+      shortened: true,
+      subject: "界".repeat(240),
+    });
+    expect(page.next).toBe(1);
+    expect(page.refs.some((r) => r.name === page.remoteMain)).toBe(true);
+    const refs = [...page.refs];
+    let next = page.nextRef;
+    expect(next).not.toBeNull();
+    while (next !== null) {
+      const more = yield* service.graph({ ...input, snapshot: page.snapshot, refOffset: next });
+      expect(more.commits).toHaveLength(0);
+      expect(more.refs.length).toBeGreaterThan(0);
+      refs.push(...more.refs);
+      expect(more.nextRef ?? Infinity).toBeGreaterThan(next);
+      next = more.nextRef;
+    }
+    expect(new Set(refs.map((r) => r.name)).size).toBe(3002);
+    expect(refs).toHaveLength(3002);
+    const focus = refs.at(-1)!.name;
+    const focused = yield* service.graph({ ...input, focus });
+    expect(focused.refs.some((r) => r.name === focus)).toBe(true);
+    expect(focused.commits[0]?.hash).toBe(second);
+    const older = yield* service.graph({ ...input, snapshot: page.snapshot, offset: 1 });
+    expect(older.commits.map((c) => c.hash)).toEqual([second, first]);
+    expect(older.refs.every((r) => r.hash === second)).toBe(true);
+    expect(older.refs.length).toBeGreaterThan(0);
+    for (const kind of ["commit", "range"] as const) {
+      const view = yield* service.graph({
+        ...input,
+        snapshot: page.snapshot,
+        detail: { kind, hash: tip, parent: 0 },
+      });
+      expect(view.detail).toMatchObject({ ahead: 1, behind: 0 });
+      expect(view.detail?.patch).toContain("-Subproject commit " + first);
+      expect(view.detail?.patch).toContain("+Subproject commit " + second);
+    }
+    yield* run(["update-ref", "refs/remotes/origin/work-999", first]);
+    expect(
+      yield* service.graph({ ...input, snapshot: page.snapshot, refOffset: 500 }).pipe(Effect.flip),
+    ).toMatchObject({ _tag: "VcsRepositoryDetectionError" });
+  }).pipe(Effect.provide(fixture)),
+);

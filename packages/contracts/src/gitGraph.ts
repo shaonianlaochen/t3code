@@ -19,6 +19,7 @@ export const GitGraphInput = Schema.Struct({
   focus: Schema.optionalKey(Schema.String),
   baseline: Schema.optionalKey(Schema.String),
   offset: Schema.optionalKey(count),
+  refOffset: Schema.optionalKey(count),
   snapshot: Schema.optionalKey(Schema.String),
   detail: Schema.optionalKey(
     Schema.Struct({
@@ -49,6 +50,7 @@ export const GitGraphPage = Schema.Struct({
   refs: Schema.Array(Schema.Struct({ name: Schema.String, hash: oid })),
   commits: Schema.Array(GraphCommit),
   next: Schema.NullOr(count),
+  nextRef: Schema.NullOr(count),
   detail: Schema.NullOr(
     Schema.Struct({
       ahead: Schema.NullOr(count),

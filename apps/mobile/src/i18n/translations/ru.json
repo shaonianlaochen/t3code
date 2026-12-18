@@ -5937,6 +5937,7 @@
   "768a887e48657248": "Shallow history. Earlier parents and merge status may be unknown.",
   "f1b79ec7eaf325fc": "HEAD",
   "739e53cc339ac41c": "Merge",
+  "96185fc2e38396a5": "Only some branches and tags are shown.",
   "60cc5798c327c163": "No commits yet.",
   "9146c970cb8fd25a": "Parent · {hash}",
   "7702e705188277c8": "{ahead} ahead · {behind} behind",

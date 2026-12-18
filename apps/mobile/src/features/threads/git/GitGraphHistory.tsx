@@ -96,6 +96,9 @@ export function GitGraphHistory({
               />
             ))}
           </ListSection>
+          {page.nextRef != null && (
+            <AppText>{gt("Only some branches and tags are shown.")}</AppText>
+          )}
           {page.commits.length === 0 && <AppText>{gt("No commits yet.")}</AppText>}
           {commit && (
             <>

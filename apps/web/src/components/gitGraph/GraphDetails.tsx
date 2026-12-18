@@ -29,6 +29,7 @@ function patchLines(patch: string, raw: boolean) {
 
 export function GraphDetails({
   commit,
+  compareBranch,
   info,
   target,
   baseline,
@@ -39,6 +40,7 @@ export function GraphDetails({
   production,
 }: {
   commit: GraphCommit;
+  compareBranch: boolean;
   info: GitGraphPage;
   target: GraphTarget;
   baseline: string;
@@ -52,7 +54,7 @@ export function GraphDetails({
   const m = useMessages();
   const locale = useLocale();
   const [parent, setParent] = useState(0);
-  const [kind, setKind] = useState<GraphDiffKind>("commit");
+  const [kind, setKind] = useState<GraphDiffKind>(compareBranch ? "range" : "commit");
   const query = useEnvironmentQuery(
     reviewEnvironment.graph({
       environmentId: target.environmentId,
@@ -70,7 +72,8 @@ export function GraphDetails({
       { label: gt("Unstaged"), value: "unstaged" },
       { label: gt("Untracked files"), value: "untracked" },
     );
-  const patch = detail?.patch;
+  const original = detail?.patch;
+  const patch = original?.split("\n", 1500).join("\n") ?? original;
   const parsed =
     kind === "untracked" ? null : getRenderablePatch(patch ?? undefined, "graph", {}, m);
   const stat = parsed?.kind === "files" ? getDiffLineStat(parsed.files) : null;
@@ -88,32 +91,37 @@ export function GraphDetails({
         </p>
         {(names.length > 0 || production) && (
           <p className="wrap-anywhere font-medium">
-            {[...names, ...(production ? [gt("Confirmed production commit")] : [])].join(" · ")}
+            {[
+              ...names.slice(0, 4),
+              ...(names.length > 4 ? ["…"] : []),
+              ...(production ? [gt("Confirmed production commit")] : []),
+            ].join(" · ")}
           </p>
         )}
       </div>
-      {commit.parents.length > 1 ? (
-        <div className="space-y-1">
-          <p>{gt("Merge · select a parent to compare")}</p>
-          <Choice
-            label={gt("Parent commit")}
-            value={String(parent)}
-            items={commit.parents.map((hash, i) => ({
-              value: String(i),
-              label: i + 1 + " · " + hash.slice(0, 12),
-            }))}
-            onChange={(v) => setParent(Number(v))}
-          />
-        </div>
-      ) : (
-        <p className="text-muted-foreground">
-          {commit.parents[0]
-            ? gt("Parent · {hash}", { hash: commit.parents[0].slice(0, 12) })
-            : info.shallow
-              ? gt("History boundary")
-              : gt("First commit")}
-        </p>
-      )}
+      {kind === "commit" &&
+        (commit.parents.length > 1 ? (
+          <div className="space-y-1">
+            <p>{gt("Merge · select a parent to compare")}</p>
+            <Choice
+              label={gt("Parent commit")}
+              value={String(parent)}
+              items={commit.parents.map((hash, i) => ({
+                value: String(i),
+                label: i + 1 + " · " + hash.slice(0, 12),
+              }))}
+              onChange={(v) => setParent(Number(v))}
+            />
+          </div>
+        ) : (
+          <p className="text-muted-foreground">
+            {commit.parents[0]
+              ? gt("Parent · {hash}", { hash: commit.parents[0].slice(0, 12) })
+              : info.shallow
+                ? gt("History boundary")
+                : gt("First commit")}
+          </p>
+        ))}
       {trees.map((tree) => (
         <div key={tree.path} className="space-y-1 overflow-hidden">
           <Button variant="outline" size="sm" onClick={() => onTree(tree.path)}>
@@ -189,7 +197,7 @@ export function GraphDetails({
       {kind !== "range" && kind !== "commit" && (
         <p className="wrap-anywhere">{target.input.checkout ?? target.input.repository}</p>
       )}
-      {detail?.truncated && <p>{gt("Only part of this diff is shown.")}</p>}
+      {(detail?.truncated || original !== patch) && <p>{gt("Only part of this diff is shown.")}</p>}
       {stat && (
         <p className="font-mono text-muted-foreground">
           +{stat.additions}　−{stat.deletions}
