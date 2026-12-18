@@ -8,7 +8,7 @@ import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 
-import { resolveProviderInstanceEnabled } from "@t3tools/contracts";
+import { enabledProviderInstanceIds } from "@t3tools/contracts";
 import { runtime as distribution } from "@t3tools/shared/distribution";
 import { independentHome } from "@t3tools/shared/distributionHome";
 import type {
@@ -108,12 +108,10 @@ export const workflowProfile = (
   settings: ServerSettings.ServerSettingsService["Service"],
 ) =>
   settings.getSettings.pipe(
-    Effect.map(({ providerInstances }) => ({
+    Effect.map((current) => ({
       distributionId: distribution.id,
       stateDir: independentHome(stateDir),
-      enabledProviders: Object.entries(providerInstances)
-        .filter(([, config]) => resolveProviderInstanceEnabled(config))
-        .map(([id]) => id),
+      enabledProviders: enabledProviderInstanceIds(current),
     })),
     Effect.orElseSucceed(() => null),
   );

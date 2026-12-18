@@ -589,7 +589,8 @@ it.effect("binds a workflow to the server profile, independent of the definition
         "stateDir",
       ]);
       assert.isTrue(expected!.enabledProviders.includes("visible"));
-      assert.isFalse(expected!.enabledProviders.includes("off"));
+      assert.isTrue(expected!.enabledProviders.includes("codex"));
+      assert.isFalse(expected!.enabledProviders.includes("claudeAgent"));
       yield* fileSystem.writeFileString(
         at("profile.ts"),
         'if (!(await Effect.runPromise(T3.runtimeProfile))?.enabledProviders.includes("visible")) throw Error("missing profile");\n' +
@@ -614,8 +615,8 @@ it.effect("binds a workflow to the server profile, independent of the definition
               enabled: true,
               config: {},
             },
-            [ProviderInstanceId.make("off")]: {
-              driver: ProviderDriverKind.make("codex"),
+            [ProviderInstanceId.make("claudeAgent")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
               enabled: false,
               config: {},
             },

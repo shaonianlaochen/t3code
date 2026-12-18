@@ -1745,6 +1745,15 @@ export const resolveProjectProviderInstanceEnabled = (
     : isUnconfiguredDefaultInstanceEnabled(instanceId);
 };
 
+/** Include implicit instances, respecting explicit disables just like selection does. */
+export const enabledProviderInstanceIds = (
+  settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,
+): readonly string[] => {
+  const ids = new Set(DEFAULT_ENABLED_DEFAULT_INSTANCES);
+  for (const id of Object.keys(settings.providerInstances)) ids.add(ProviderInstanceId.make(id));
+  return [...ids].filter((id) => resolveProjectProviderInstanceEnabled(settings, null, id));
+};
+
 /** The text generator a selection names, if any; it takes precedence over a provider instance. */
 export const textGeneratorForSelection = (
   settings: Pick<ServerSettings, "textGenerators">,
