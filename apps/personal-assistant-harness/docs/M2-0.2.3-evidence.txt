@@ -1,0 +1,247 @@
+2026-12-18 UTC | Linux | Node v24.22.3 | synthetic fixtures | upstream intercepted
+40ace94ef6e8e44e2d7d093e7fb955942ba3a44f
+ac24ca2f4d7c8de9fe80f404e372431edd925b25
+Original release 2deff7d04 (0.2.2) failures
+FAIL correct via known alias {"rows":[["active","马铃薯"]],"oldHits":1,"denials":[],"calls":6}
+FAIL erased source absent from linked evidence {"linked":true,"errors":["forgotten","forgotten"],"evidence":["我住在泉州，明年我打算进修。"],"remaining":[["进修","disputed"]]}
+FAIL old backup contains no deleted evidence {"restored":1,"quotes":["我住在泉州，明年我打算进修。"]}
+FAIL older backup preserves subsequent denial {"restored":1,"hit":[["风筝","active"]]}
+FAIL superseded value not active after restore {"restored":1,"active":["花茶"]}
+Additional review d54eddf8c
+PASS reverse correction 文旦 [["文旦","disputed"],["枇杷","disputed"]]
+FAIL confirmed lineage 文旦 [["枇杷","active"],["柚子","active"]]
+PASS reverse correction 柚子 [["柚子","disputed"],["枇杷","disputed"]]
+FAIL confirmed lineage 柚子 [["枇杷","active"],["文旦","active"]]
+PASS reverse correction 茄子 [["茄子","disputed"],["枇杷","disputed"]]
+FAIL confirmed lineage 茄子 [["枇杷","active"],["落苏","active"]]
+PASS reverse correction 落苏 [["落苏","disputed"],["枇杷","disputed"]]
+FAIL confirmed lineage 落苏 [["枇杷","active"],["茄子","active"]]
+FAIL unbound multi-value correction cannot add [["观星","active"]]
+PASS cross surface erasure [["学小号","disputed"]]
+PASS real 0.2.1 backup [["陶笛","disputed"],["飞鸟集","active"]]
+PASS real 0.2.1 upgrade [["陶笛","disputed"],["飞鸟集","active"]]
+PASS real 0.2.2 backup [["陶笛","disputed"],["飞鸟集","active"]]
+PASS real 0.2.2 upgrade [["陶笛","active"],["飞鸟集","active"]]
+Additional review 1367125eb
+FAIL assistant quotation partial erase {"states":["approved"],"basis":["从台中出发。","先看重点。"]}
+FAIL partial erase after restore {"states":["approved"],"basis":["从台中出发。","先看重点。"]}
+Frozen 40ace94ef | release archive replay
+t3tools-personal-assistant-harness-0.2.1.tgz: OK
+t3tools-personal-assistant-harness-0.2.2.tgz: OK
+t3tools-personal-assistant-harness-0.2.3.tgz: OK
+PASS grounded alias merge {"value":"马铃薯","sources":2,"roles":["chat","analysis","chat","analysis"]}
+PASS correct via known alias {"rows":[["disputed","马铃薯"],["disputed","南瓜"]],"oldHits":0,"denials":[],"calls":6}
+PASS delete alias []
+PASS old backup + alias replay {"restored":0}
+PASS exact correction control [["马铃薯","disputed"],["南瓜","disputed"]]
+PASS erased source absent from linked evidence {"linked":true,"errors":["forgotten","forgotten"],"evidence":["进修"],"remaining":[["进修","disputed"]]}
+PASS old backup contains no deleted evidence {"restored":1,"quotes":["进修"]}
+mixed saved rows [ [Object: null prototype] { n: 1 } ]
+PASS authorized config dry-run: 2 chat, replay + excess {"inputLengths":[1,3],"error":"limit_reached","reserved":{"requests":2,"tokens":10240,"micros":61440,"blocked":0},"syntheticUsage":[{"provider":"openai","requested_model":"gpt-6.2-sol","effort":"medium","actual_model":null,"turns":1,"completed":0,"failed":1,"interrupted":0,"pending":0,"metered":0,"input_tokens":null,"output_tokens":null,"cached_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null},{"provider":"openai","requested_model":"gpt-6.2-sol","effort":"medium","actual_model":"gpt-6.2-sol","turns":2,"completed":2,"failed":0,"interrupted":0,"pending":0,"metered":2,"input_tokens":190,"output_tokens":42,"cached_tokens":30,"cache_write_tokens":6,"reasoning_tokens":12}]}
+PASS no background tasks {"dream":0,"analysis":0,"attempts":2}
+PASS restart remains capped {"error":"limit_reached","calls":2}
+PASS concurrent requests {"calls":1,"states":["completed","502"],"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS concurrent tokens {"calls":1,"states":["completed","502"],"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS concurrent budget {"calls":1,"states":["completed","502"],"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS oversize refusal + no retry after 429 {"errors":["limit_reached","upstream_http_429","upstream_http_429"],"calls":1,"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS shared chat/analysis cap {"purposes":["analysis","chat"],"error":"limit_reached"}
+PASS reviewed feedback separate from core {"coreCount":1,"sourceCount":2,"styleInContext":true}
+PASS persona separation {"persona":"two"}
+PASS cross-scope and stale core refusal {"versions":2,"cross":{"detail":"stale_core"},"stale":{"detail":"stale_core"}}
+PASS rollback survives restart, existing chats pinned {"names":["你的名字是甲。","你的名字是丙。","你的名字是甲。"],"actions":["configure","configure","rollback"]}
+PASS denial before restore {"state":"disputed","ledgerChanged":true}
+PASS older backup preserves subsequent denial {"restored":0,"hit":[]}
+findings []
+PASS replacement before restore {"active":"豆浆","headChanged":true}
+PASS superseded value not active after restore {"restored":0,"active":[]}
+PASS approved dependent reflection and chat erased {"claims":0,"evidence":0,"revisions":0,"turns":["forgotten","forgotten","forgotten"]}
+PASS approved dependent reflection absent after restore {"restored":0}
+PASS ignore or malformed analysis never falls back {"analysis":4,"reasons":["invalid_analysis","invalid_analysis","invalid_analysis"],"rows":0}
+PASS reverse correction 文旦 [["文旦","disputed"],["枇杷","disputed"]]
+PASS confirmed lineage 文旦 [["枇杷","active"]]
+PASS reverse correction 柚子 [["柚子","disputed"],["枇杷","disputed"]]
+PASS confirmed lineage 柚子 [["枇杷","active"]]
+PASS reverse correction 茄子 [["茄子","disputed"],["枇杷","disputed"]]
+PASS confirmed lineage 茄子 [["枇杷","active"]]
+PASS reverse correction 落苏 [["落苏","disputed"],["枇杷","disputed"]]
+PASS confirmed lineage 落苏 [["枇杷","active"]]
+PASS unbound multi-value correction cannot add []
+PASS cross surface erasure [["学小号","disputed"]]
+PASS real 0.2.1 backup [["陶笛","disputed"],["飞鸟集","active"]]
+PASS real 0.2.1 upgrade [["陶笛","disputed"],["飞鸟集","active"]]
+PASS real 0.2.2 backup [["陶笛","disputed"],["飞鸟集","active"]]
+PASS real 0.2.2 upgrade [["陶笛","active"],["飞鸟集","active"]]
+PASS assistant quotation partial erase {"states":["observed"],"basis":["先看重点。"]}
+PASS partial erase after restore {"states":["observed"],"basis":["先看重点。"]}
+PASS new unseen alias denial and independent replacement {"active":["竖琴","杏仁露"]}
+PASS no stale outgoing context {"inputs":2}
+PASS selective invalidation without change replay {"restored":1}
+PASS cold restore outgoing context {"calls":2}
+Fixture and replay checksums
+16606d9bf102f3b03009a0fb0dda0d82db5839dd1e4da5fc7395e1d755849fa5  t3tools-personal-assistant-harness-0.2.1.tgz
+defc567a12db974d9e75d41c9e3580182645acb3342eb05d0ea83546ae45281f  t3tools-personal-assistant-harness-0.2.2.tgz
+19177c343fde1c0d15d3fe4b94a94d90c23d49cf1a6eb32c5f9fb0b757650d93  t3tools-personal-assistant-harness-0.2.3.tgz
+1f7e4dae1a1c5e30e38f64f86e5cc90dd21d8b34ef108e9b4bccdfa20c3fd87e  extra.mjs
+c8cd41c6cee130436008ff32e57a0324ba7fe87b55a0acfb60f64b64bc6277e5  final.mjs
+82b76fea3ce8783a3a07d3ece4725a9d5db6a34b96db294365fa70dc96c473b2  holdout.mjs
+73a76047b4b1a26353273a6d65c3362aa6bc629d1c93aa64df307e20712044a9  intercept.mjs
+25b8e69bc258be196a4380f96aa21b55af59b2bb2147dc39fe5ca753e3c0674b  other.mjs
+7cb002e4d826fcf4e146492012cc787cdb598038ce270ef014dd194eeb3fac64  run.mjs
+bc05271ec3da348bd7f8446aeca54c1eab8f07b0d60132e756adba5d5c0d7745  sources.mjs
+5a7e0925d2f476d9ad00acd97f584507dd7b7bb6af65a60076d3d19f9c0a3f54  replay.sh
+Harness only | vp run typecheck, vp lint src vite.config.ts, vp fmt --check src README.md package.json vite.config.ts, vp run build
+~/apps/personal-assistant-harness$ effect-tsgo tsrs --noEmit ⊘ cache disabled
+Checking formatting...
+All matched files use the correct format.
+Finished in 186ms on 24 files using 4 threads.
+~/apps/personal-assistant-harness$ vp pack ⊘ cache disabled
+ℹ entry: src/bin.ts, src/demo.ts
+ℹ target: node24
+ℹ tsconfig: tsconfig.json
+ℹ Build start
+ℹ Cleaning 15 files
+ℹ Granting execute permission to dist/bin.mjs
+ℹ Granting execute permission to dist/demo.mjs
+ℹ dist/bin.mjs                    564.45 kB │ gzip: 142.15 kB
+ℹ dist/demo.mjs                     4.21 kB │ gzip:   1.85 kB
+ℹ dist/package-CSX1rTy7.mjs         1.41 MB
+ℹ dist/third-party-licenses.json    6.97 kB │ gzip:   1.68 kB
+ℹ dist/package.json                 0.21 kB │ gzip:   0.16 kB
+ℹ 5 files, total: 1.99 MB
+✔ Build complete in 332ms
+ ✓ src/runtime.test.ts > M2 feedback provenance > withdraws approval but preserves independent feedback when one supporting source is erased 478ms
+~/apps/personal-assistant-harness$ vp test run --config ../../vite.config.ts --dir src --reporter=verbose ⊘ cache disabled
+ RUN  v5.1.1 /workspace/t3code-personal-assistant/apps/personal-assistant-harness
+ ✓ src/runtime.test.ts > M1 runtime > requires dedicated credentials and only uses mock when configured 848ms
+ ✓ src/runtime.test.ts > M1 runtime > rejects duplicate personas, implicit reasoning, inline keys and unknown providers 2ms
+ ✓ src/runtime.test.ts > M1 runtime > authenticates, restricts host and rejects bad IDs and empty messages 189ms
+ ✓ src/runtime.test.ts > M1 runtime > keeps persona snapshots, bounded history, model pinning and reported usage across restarts 774ms
+ ✓ src/runtime.test.ts > M1 runtime > normalizes legacy UUIDs and measures trimmed text in Unicode code points 209ms
+ ✓ src/runtime.test.ts > M1 runtime > rejects a future database before applying M1 recovery 59ms
+ ✓ src/runtime.test.ts > M1 runtime > deduplicates concurrent sends without blocking a different conversation 227ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 401 without retry or fallback 226ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 429 without retry or fallback 231ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 503 without retry or fallback 211ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 302 without retry or fallback 239ms
+ ✓ src/runtime.test.ts > M1 runtime > counts reported usage on incomplete turns but excludes them from history 267ms
+ ✓ src/runtime.test.ts > M1 runtime > refuses a second owner and marks a lost pending turn interrupted without retry 273ms
+ ✓ src/runtime.test.ts > M1 runtime > handles timeout responses 199ms
+ ✓ src/runtime.test.ts > M1 runtime > handles malformed responses 150ms
+ ✓ src/runtime.test.ts > M1 runtime > handles empty responses 155ms
+ ✓ src/runtime.test.ts > M1 runtime > handles no_usage responses 152ms
+ ✓ src/runtime.test.ts > M1 runtime > releases a cancelled turn and never reissues an uncertain call 173ms
+ ✓ src/runtime.test.ts > M2 > uses grounded user evidence, isolates scopes, retires old facts and pauses contradictions 466ms
+ ✓ src/runtime.test.ts > M2 > requires distinct feedback, approval and auditable rollback, rejects privileged changes 317ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > replays erasures after a stale snapshot, detects tampering and restores only the surviving evidence 695ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > prevents stale answers, assistant guesses and cross-persona disclosures 447ms
+ ✓ src/runtime.test.ts > M2 persona continuity > keeps approved interests separate from identity across restarts and model changes 728ms
+ ✓ src/runtime.test.ts > M2 persona continuity > does not send private notes to the official provider without opt-in 207ms
+ ✓ src/runtime.test.ts > M2 scenario bank > checks development inputs for unsupported attribution, without scoring or opening reserved responses 2ms
+ ✓ src/runtime.test.ts > M2 scenario bank > drains a durable backlog after restart without replaying a superseded or erased turn 349ms
+ ✓ src/runtime.test.ts > M2 durability > finishes a journaled erase after interruption and rolls back a partially restored snapshot 643ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > removes superseded dependencies from short history but preserves the transcript 501ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops sending replies derived from private notes when sharing is switched off 441ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after rollback 635ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after expiry 668ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > does not learn a name, address or preference from questions and commands 3ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > keeps distinct synonym matches when the lexical candidate window fills 1578ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > rejects divergent ledgers and backups even at the same watermark 572ms
+ ✓ src/runtime.test.ts > M2 remediation > does not promote ambiguous statements or keep negated preferences 299ms
+ ✓ src/runtime.test.ts > M2 remediation > merges corrected identity, erases derived growth and filters pre-erase backups 635ms
+ ✓ src/runtime.test.ts > M2 remediation > pins core snapshots and rolls back with optimistic version checks 344ms
+ ✓ src/runtime.test.ts > M2 structured and metered > requires explicit ceilings before authorizing an official provider 1ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe requests across concurrent sessions and restart 311ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe tokens across concurrent sessions and restart 315ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe budget_microusd across concurrent sessions and restart 328ms
+ ✓ src/runtime.test.ts > M2 structured and metered > reserves uncertain requests and refuses oversize inputs and background excess 202ms
+ ✓ src/runtime.test.ts > M2 structured and metered > grounds strict model judgments and reflection in distinct completed exchanges 1040ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > never learns from a paid chat without separate analysis consent 226ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > uses unambiguous dictionary identities and removes all versions after a restored correction 613ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > holds nonliteral model corrections for owner review and records the old identity 297ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > drops a model reflection if its source is erased during inference 222ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > stops on overreported usage before analysis or any new request 203ms
+ ✓ src/runtime.test.ts > M2 analysis boundaries > records protected actions without changing identity or granting privileges 190ms
+ ✓ src/runtime.test.ts > M2 analysis boundaries > does not trigger another billable request after an unmetered reply 1911ms
+ ✓ src/runtime.test.ts > M2 arbitration > never reinterprets a correction without a multi-value target as an assertion 1966ms
+ ✓ src/runtime.test.ts > M2 arbitration > resolves 横笛 and 长笛 to one correction target 3329ms
+ ✓ src/runtime.test.ts > M2 arbitration > resolves 长笛 and 横笛 to one correction target 3332ms
+ ✓ src/runtime.test.ts > M2 evidence boundaries > separates a mixed source from independent support, history and outgoing messages 3069ms
+ ✓ src/runtime.test.ts > M2 upgrade > isolates legacy v4 whole-turn quotes even when the original conversation is missing 336ms
+ ✓ src/runtime.test.ts > M2 invalidation > filters stale versions on a cold restore and retains a fresh snapshot and unrelated facts 904ms
+ ✓ src/runtime.test.ts > M2 invalidation > quarantines an interrupted automatic replacement on restart without replaying the job 309ms
+ ✓ src/runtime.test.ts > M2 feedback provenance > withdraws approval but preserves independent feedback when one supporting source is erased 478ms
+ Test Files  1 passed (1)
+      Tests  58 passed (58)
+   Start at  12:22:03
+   Duration  34.18s (tests 99%)
+[模拟 · 白璃] 我喜欢骑自行车。
+重启后恢复首轮，同一请求重放未增加轮次。
+检索「单车」命中「骑自行车」，原话与请求号一致。
+[模拟 · 白璃] 我计划周末骑车。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+raw 490 overlap 2 unique 475
+review IDs 350.1 464.1 91.1 155.1 202.1 22.1 73.1 426.3 299.1 269.1 142.1 425.3 351.1 143.1 239.1 120.1 181.1 43.1 333.1 336.1 391.1 447.1 434.2 422.1 29.1 131.1 141.1 144.1 462.1 286.1 65.1 154.1 310.1 267.1 312.1 450.3 110.1 230.1 451.1 428.2
+local candidate IDs []
+owner review, no automatic promotion 2
+supplemental direct 8 false assertions blocked from active 8 of which held for review 5
+wrong subject / altered quote refused 950
+~/apps/personal-assistant-harness$ node src/memory/evaluate.ts ⊘ cache disabled
+M5 keyword first hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 3.53 peakRSSKiB 267388
+M5 keyword warm hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 3.46 peakRSSKiB 268520
+M5 time first hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 3.45 peakRSSKiB 268600
+M5 time warm hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 3.38 peakRSSKiB 268600
+M5 hybrid first hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 8.90 peakRSSKiB 269680
+M5 hybrid warm hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 8.01 peakRSSKiB 270360
+No cross-scope or stale hits

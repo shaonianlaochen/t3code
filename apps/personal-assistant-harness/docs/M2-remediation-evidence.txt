@@ -1,0 +1,124 @@
+M2 local review / 2026-12-16 UTC / feature/personal-assistant
+base b890af439506339484a1a4b374f672c96a90aa80
+frozen src tree 8b66b48be4ca0d277832667bdecced860bc0054c
+No live OpenAI calls. Local fixtures only.
+16606d9bf102f3b03009a0fb0dda0d82db5839dd1e4da5fc7395e1d755849fa5  /workspace/t3tools-personal-assistant-harness-0.2.1.tgz
+defc567a12db974d9e75d41c9e3580182645acb3342eb05d0ea83546ae45281f  /workspace/t3tools-personal-assistant-harness-0.2.2.tgz
+4dadaf89f16add10b52268aa2aeff7876faa22f1ac735c28f965995b672390b9  eval/zh.txt
+b641ac98905ddbf76dd19bc7786f21b3e0b0881f6ccbbbc398d80af1d3805a0e  eval/audit-zh.mjs
+
+Before fixes, new M2 remediation cases
+[21:00:45.007] ERROR (#31): Error [AssertionError]: expected [ '外卖', '杭州是假的', '茶了', '骑自行车' ] to deeply equal [ '茶' ]
+[21:00:45.309] ERROR (#99): Error [AssertionError]: expected [ …(2) ] to deeply equal [ Array(1) ]
+[21:00:45.481] ERROR (#176): Error [AssertionError]: expected '' to have a length of 2 but got +0
+      Tests  3 failed | 34 skipped (37)
+
+vp run test --reporter=verbose (before final legacy restore supplement)
+ Test Files  1 passed (1)
+      Tests  50 passed (50)
+   Start at  21:23:09
+   Duration  18.84s (tests 97%, transform 1%, import 1%, setup 1%)
+
+
+Final runtime: vp run typecheck, vp lint src vite.config.ts, vp run build, dist/pnpm pack: exit 0
+vp run test -t M2 --reporter=verbose
+ ✓ src/runtime.test.ts > M2 > uses grounded user evidence, isolates scopes, retires old facts and pauses contradictions 481ms
+ ✓ src/runtime.test.ts > M2 > requires distinct feedback, approval and auditable rollback, rejects privileged changes 248ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > replays erasures after a stale snapshot, detects tampering and restores only the surviving evidence 511ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > prevents stale answers, assistant guesses and cross-persona disclosures 368ms
+ ✓ src/runtime.test.ts > M2 persona continuity > keeps approved interests separate from identity across restarts and model changes 645ms
+ ✓ src/runtime.test.ts > M2 persona continuity > does not send private notes to the official provider without opt-in 143ms
+ ✓ src/runtime.test.ts > M2 scenario bank > checks development inputs for unsupported attribution, without scoring or opening reserved responses 1ms
+ ✓ src/runtime.test.ts > M2 scenario bank > drains a durable backlog after restart without replaying a superseded or erased turn 243ms
+ ✓ src/runtime.test.ts > M2 durability > finishes a journaled erase after interruption and rolls back a partially restored snapshot 416ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > removes superseded dependencies from short history but preserves the transcript 420ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops sending replies derived from private notes when sharing is switched off 346ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after rollback 2382ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after expiry 613ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > does not learn a name, address or preference from questions and commands 2ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > keeps distinct synonym matches when the lexical candidate window fills 1471ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > rejects divergent ledgers and backups even at the same watermark 396ms
+ ✓ src/runtime.test.ts > M2 remediation > does not promote ambiguous statements or keep negated preferences 251ms
+ ✓ src/runtime.test.ts > M2 remediation > merges corrected identity, erases derived growth and filters pre-erase backups 444ms
+ ✓ src/runtime.test.ts > M2 remediation > pins core snapshots and rolls back with optimistic version checks 234ms
+ ✓ src/runtime.test.ts > M2 structured and metered > requires explicit ceilings before authorizing an official provider 1ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe requests across concurrent sessions and restart 226ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe tokens across concurrent sessions and restart 232ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe budget_microusd across concurrent sessions and restart 238ms
+ ✓ src/runtime.test.ts > M2 structured and metered > reserves uncertain requests and refuses oversize inputs and background excess 201ms
+ ✓ src/runtime.test.ts > M2 structured and metered > grounds strict model judgments and reflection in distinct completed exchanges 949ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > never learns from a paid chat without separate analysis consent 144ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > uses unambiguous dictionary identities and removes all versions after a restored correction 527ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > holds nonliteral model corrections for owner review and records the old identity 398ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > drops a model reflection if its source is erased during inference 184ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > stops on overreported usage before analysis or any new request 160ms
+ ✓ src/runtime.test.ts > M2 analysis boundaries > records protected actions without changing identity or granting privileges 187ms
+ ✓ src/runtime.test.ts > M2 analysis boundaries > does not trigger another billable request after an unmetered reply 141ms
+ Test Files  1 passed (1)
+      Tests  32 passed | 18 skipped (50)
+   Start at  21:26:23
+   Duration  13.75s (tests 97%, import 1%, setup 1%, transform 1%)
+
+Legacy package smoke / loopback HTTP + SQLite
+0.2.1 -> 0.2.2: schema 3 -> 4, original D4 reproduced (2 surviving incl 1 orphan); orphan purged, reassertion blocked, unconfirmed legacy fact suspended, old chat core pinned. FK + integrity OK
+untraceable legacy post-delete backup rejected 409
+0.2.1 pre-delete backup + original 0.2.1 latest ledger -> 0.2.2 fresh DB: D4 aliases and reassertion after restart blocked, one unrelated legacy fact held for review. FK + integrity OK
+
+persona-loop-lab 94461673e736f0ab9451582ff445b11cd08fe175 assets/scenarios/zh.txt
+d76f4d3f93b0f1c36cb51b4ac24c8256c5364a2882773301f25ff229c4a6e4ac
+raw 490 overlap 2 unique 475
+review IDs 350.1 464.1 91.1 155.1 202.1 22.1 73.1 426.3 299.1 269.1 142.1 425.3 351.1 143.1 239.1 120.1 181.1 43.1 333.1 336.1 391.1 447.1 434.2 422.1 29.1 131.1 141.1 144.1 462.1 286.1 65.1 154.1 310.1 267.1 312.1 450.3 110.1 230.1 451.1 428.2
+local candidate IDs []
+owner review, no automatic promotion 2
+supplemental direct 8 false assertions blocked from active 8 of which held for review 5
+wrong subject / altered quote refused 950
+
+0.2.2 package demo, env -i
+v26.13.1
+[模拟 · 白璃] 我喜欢骑自行车。
+重启后恢复首轮，同一请求重放未增加轮次。
+检索「单车」命中「骑自行车」，原话与请求号一致。
+[模拟 · 白璃] 我计划周末骑车。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+v24.22.3
+[模拟 · 白璃] 我喜欢骑自行车。
+重启后恢复首轮，同一请求重放未增加轮次。
+检索「单车」命中「骑自行车」，原话与请求号一致。
+[模拟 · 白璃] 我计划周末骑车。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]

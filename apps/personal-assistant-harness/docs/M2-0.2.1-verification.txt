@@ -1,0 +1,226 @@
+M2 0.2.1 / Linux x64 / 2026-12-16 UTC / synthetic, no paid calls
+feature/personal-assistant
+Base 2bd23912708ca1ec501d35615bc488c69b77e8a8
+v26.13.1 / SQLite 3.54.1 / ICU 78.3
+flock from util-linux 2.41.5
+vp v1.8.0
+
+Local vite-plus:
+  vite-plus  v1.8.0
+
+Tools:
+  vite      v8.3.8
+  rolldown  v1.2.19
+  vitest    v5.1.1
+  oxfmt     v0.79.0
+  oxlint    v1.94.0
+  tsrs      v7.1.0-beta.tsrs4
+  tsdown    v0.23.4
+
+12.14.0
+400000 100000
+10737418240
+Pre-build disk
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sdb2       234G  187G   37G  84% /workspace
+overlay         234G  187G   37G  84% /
+4dadaf89f16add10b52268aa2aeff7876faa22f1ac735c28f965995b672390b9  eval/zh.txt
+46d008fb0e8fd5197b20f97f48c578a56681ddb8522da6a8e0ed9246fb8cf74e  src/memory/cow.txt
+38b9c4a7a113748815792b58b23c6f1d6300855fe938c82e1435a86491876b6b  src/memory/evaluate.ts
+8de436e0ed0a16bd5ef4ef67c0aeeb9b838ad3181b6915564b6f8a2f6b8651d8  src/runtime.test.ts
+Before fixes (three targeted runs, overlapping tests)
+     × removes superseded dependencies from short history but preserves the transcript 394ms
+     × stops carrying a preference through history after rollback 294ms
+     × stops carrying a preference through history after expiry 2944ms
+     × does not learn a name, address or preference from questions and commands 6ms
+     × keeps distinct synonym matches when the lexical candidate window fills 815ms
+      Tests  5 failed | 27 skipped (32)
+     × keeps distinct synonym matches when the lexical candidate window fills 1455ms
+     × rejects divergent ledgers and backups even at the same watermark 360ms
+      Tests  2 failed | 31 skipped (33)
+     × stops sending replies derived from private notes when sharing is switched off 366ms
+     × stops carrying a preference through history after expiry 304ms
+      Tests  2 failed | 32 skipped (34)
+$ vp fmt --check src README.md package.json vite.config.ts && vp lint src vite.config.ts && vp run typecheck && vp run test --reporter=verbose && vp run evaluate && vp run build && (cd dist && pnpm pack --pack-destination "$F")
+Checking formatting...
+
+All matched files use the correct format.
+Finished in 363ms on 19 files using 4 threads.
+lint exit 0
+~/apps/personal-assistant-harness$ effect-tsgo tsrs --noEmit ⊘ cache disabled
+
+typecheck exit 0
+~/apps/personal-assistant-harness$ vp test run --config ../../vite.config.ts --dir src --reporter=verbose ⊘ cache disabled
+
+ RUN  v5.1.1 /workspace/t3code-personal-assistant/apps/personal-assistant-harness
+
+ ✓ src/runtime.test.ts > M1 runtime > requires dedicated credentials and only uses mock when configured 335ms
+ ✓ src/runtime.test.ts > M1 runtime > rejects duplicate personas, implicit reasoning, inline keys and unknown providers 2ms
+ ✓ src/runtime.test.ts > M1 runtime > authenticates, restricts host and rejects bad IDs and empty messages 130ms
+ ✓ src/runtime.test.ts > M1 runtime > keeps persona snapshots, bounded history, model pinning and reported usage across restarts 509ms
+ ✓ src/runtime.test.ts > M1 runtime > normalizes legacy UUIDs and measures trimmed text in Unicode code points 213ms
+ ✓ src/runtime.test.ts > M1 runtime > rejects a future database before applying M1 recovery 44ms
+ ✓ src/runtime.test.ts > M1 runtime > deduplicates concurrent sends without blocking a different conversation 292ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 401 without retry or fallback 174ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 429 without retry or fallback 133ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 503 without retry or fallback 3363ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 302 without retry or fallback 214ms
+ ✓ src/runtime.test.ts > M1 runtime > counts reported usage on incomplete turns but excludes them from history 359ms
+ ✓ src/runtime.test.ts > M1 runtime > refuses a second owner and marks a lost pending turn interrupted without retry 351ms
+ ✓ src/runtime.test.ts > M1 runtime > handles timeout responses 352ms
+ ✓ src/runtime.test.ts > M1 runtime > handles malformed responses 249ms
+ ✓ src/runtime.test.ts > M1 runtime > handles empty responses 399ms
+ ✓ src/runtime.test.ts > M1 runtime > handles no_usage responses 359ms
+ ✓ src/runtime.test.ts > M1 runtime > releases a cancelled turn and never reissues an uncertain call 355ms
+ ✓ src/runtime.test.ts > M2 > uses grounded user evidence, isolates scopes, retires old facts and pauses contradictions 776ms
+ ✓ src/runtime.test.ts > M2 > requires distinct feedback, approval and auditable rollback, rejects privileged changes 403ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > replays erasures after a stale snapshot, detects tampering and restores only the surviving evidence 783ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > prevents stale answers, assistant guesses and cross-persona disclosures 403ms
+ ✓ src/runtime.test.ts > M2 persona continuity > keeps approved interests separate from identity across restarts and model changes 786ms
+ ✓ src/runtime.test.ts > M2 persona continuity > does not send private notes to the official provider without opt-in 284ms
+ ✓ src/runtime.test.ts > M2 scenario bank > checks development inputs for unsupported attribution, without scoring or opening reserved responses 2ms
+ ✓ src/runtime.test.ts > M2 scenario bank > drains a durable backlog after restart without replaying a superseded or erased turn 331ms
+ ✓ src/runtime.test.ts > M2 durability > finishes a journaled erase after interruption and rolls back a partially restored snapshot 713ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > removes superseded dependencies from short history but preserves the transcript 639ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops sending replies derived from private notes when sharing is switched off 411ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after rollback 528ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after expiry 460ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > does not learn a name, address or preference from questions and commands 3ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > keeps distinct synonym matches when the lexical candidate window fills 1822ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > rejects divergent ledgers and backups even at the same watermark 424ms
+
+ Test Files  1 passed (1)
+      Tests  34 passed (34)
+   Start at  19:43:22
+   Duration  17.40s (tests 97%, setup 2%, import 1%)
+
+
+~/apps/personal-assistant-harness$ node src/memory/evaluate.ts ⊘ cache disabled
+M5 keyword first hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 6.30 peakRSSKiB 247968
+M5 keyword warm hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 5.81 peakRSSKiB 248124
+M5 time first hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 6.75 peakRSSKiB 248984
+M5 time warm hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 3.50 peakRSSKiB 248984
+M5 hybrid first hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 8.14 peakRSSKiB 248984
+M5 hybrid warm hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 7.34 peakRSSKiB 248984
+No cross-scope or stale hits
+
+~/apps/personal-assistant-harness$ vp pack ⊘ cache disabled
+ℹ entry: src/bin.ts, src/demo.ts
+ℹ target: node24
+ℹ tsconfig: tsconfig.json
+ℹ Build start
+ℹ Cleaning 14 files
+ℹ Granting execute permission to dist/bin.mjs
+ℹ Granting execute permission to dist/demo.mjs
+ℹ dist/bin.mjs                    534.45 kB │ gzip: 133.86 kB
+ℹ dist/demo.mjs                     4.21 kB │ gzip:   1.85 kB
+ℹ dist/package-Dpv_hy_6.mjs         1.36 MB
+ℹ dist/third-party-licenses.json    6.97 kB │ gzip:   1.68 kB
+ℹ dist/package.json                 0.21 kB │ gzip:   0.16 kB
+ℹ 5 files, total: 1.91 MB
+✔ Build complete in 1092ms
+
+package: @t3tools/personal-assistant-harness@0.2.1
+Tarball Contents
+bin.mjs
+data-licenses/Chinese-Open-Wordnet.txt
+data-licenses/ScallopBot.txt
+demo.mjs
+examples/mock.toml
+LICENSE
+memory/cow.txt
+package-Dpv_hy_6.mjs
+package.json
+README.md
+third-party-licenses.json
+Tarball Details
+<tmp>/t3tools-personal-assistant-harness-0.2.1.tgz
+Independent tarballs, SHA-256
+f4c2c5cb669e0b7aeeca79717aff8455bce19d694bc528f33541d08b4ceef931  t3tools-personal-assistant-harness-0.1.1.tgz
+0a5541c8ce15e1c39690e2c8ebea272e79ec97b92d161828016caf25119556ae  t3tools-personal-assistant-harness-0.2.0.tgz
+16606d9bf102f3b03009a0fb0dda0d82db5839dd1e4da5fc7395e1d755849fa5  t3tools-personal-assistant-harness-0.2.1.tgz
+Isolated env -i <node> package/demo.mjs x2, then mock loopback upgrade assertions (Node 26)
+v26.13.1
+[模拟 · 白璃] 我喜欢骑自行车。
+重启后恢复首轮，同一请求重放未增加轮次。
+检索「单车」命中「骑自行车」，原话与请求号一致。
+[模拟 · 白璃] 我计划周末骑车。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+v24.22.3
+[模拟 · 白璃] 我喜欢骑自行车。
+重启后恢复首轮，同一请求重放未增加轮次。
+检索「单车」命中「骑自行车」，原话与请求号一致。
+[模拟 · 白璃] 我计划周末骑车。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]
+M1 -> M2: schema 1 -> 3; full history and request replay equal; historical extraction off; new memory across restart; 401 and 422; integrity + FK OK
+0.2.0 -> 0.2.1: schema 2 -> 3; original transcript, replay, correction, legacy ledger digest, cutoff and sharing marker, restart, integrity + FK OK

@@ -1,0 +1,36 @@
+2026-12-16 UTC | 2deff7d04fb10c8c6fe5b0e73817ed85f736bc74 | Linux / Node 24.22.3
+src tree 8b66b48be4ca0d277832667bdecced860bc0054c
+defc567a12db974d9e75d41c9e3580182645acb3342eb05d0ea83546ae45281f  /workspace/t3tools-personal-assistant-harness-0.2.2.tgz
+c0bef24c96100ec7f8ca3ed948bd937c51ad21c5ddae2cfdc2b1cd64d386eeec  /workspace/m2-review-2deff7d04.tgz
+Public documentation only. HTTP 200, SHA-256 of HTML.
+9778089d3b5aa95bdd8b73a60d59224b8958a87f4c0975419efe3c9db44e396d  gpt-6.2-sol.html
+c2bc2055cefa6b0cf5465693e913132ed9646a273f3c8f0a33b62b641bef67f9  reasoning.html
+07eed365b2d00b64bce3a2a3361c15e564d60ab42d7c86b3bdad02165520a776  pricing.html
+No API traffic. All model identifiers, responses, errors and usage below are synthetic transport fixtures.
+Replay exit 1. 21 PASS and 5 FAIL, identical failure lines on replay.
+PASS grounded alias merge {"value":"马铃薯","sources":2,"roles":["chat","analysis","chat","analysis"]}
+FAIL correct via known alias {"rows":[["active","马铃薯"]],"oldHits":1,"denials":[],"calls":6}
+PASS delete alias []
+PASS old backup + alias replay {"restored":0}
+PASS exact correction control [["马铃薯","disputed"],["南瓜","disputed"]]
+FAIL erased source absent from linked evidence {"linked":true,"errors":["forgotten","forgotten"],"evidence":["我住在泉州，明年我打算进修。"],"remaining":[["进修","disputed"]]}
+FAIL old backup contains no deleted evidence {"restored":1,"quotes":["我住在泉州，明年我打算进修。"]}
+PASS authorized config dry-run: 2 chat, replay + excess {"inputLengths":[1,3],"error":"limit_reached","reserved":{"requests":2,"tokens":10240,"micros":61440,"blocked":0},"syntheticUsage":[{"provider":"openai","requested_model":"gpt-6.2-sol","effort":"medium","actual_model":null,"turns":1,"completed":0,"failed":1,"interrupted":0,"pending":0,"metered":0,"input_tokens":null,"output_tokens":null,"cached_tokens":null,"cache_write_tokens":null,"reasoning_tokens":null},{"provider":"openai","requested_model":"gpt-6.2-sol","effort":"medium","actual_model":"gpt-6.2-sol","turns":2,"completed":2,"failed":0,"interrupted":0,"pending":0,"metered":2,"input_tokens":190,"output_tokens":42,"cached_tokens":30,"cache_write_tokens":6,"reasoning_tokens":12}]}
+PASS no background tasks {"dream":0,"analysis":0,"attempts":2}
+PASS restart remains capped {"error":"limit_reached","calls":2}
+PASS concurrent requests {"calls":1,"states":["completed","502"],"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS concurrent tokens {"calls":1,"states":["completed","502"],"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS concurrent budget {"calls":1,"states":["completed","502"],"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS oversize refusal + no retry after 429 {"errors":["limit_reached","upstream_http_429","upstream_http_429"],"calls":1,"reserved":{"requests":1,"tokens":5120,"micros":30720,"blocked":0}}
+PASS shared chat/analysis cap {"purposes":["analysis","chat"],"error":"limit_reached"}
+PASS reviewed feedback separate from core {"coreCount":1,"sourceCount":2,"styleInContext":true}
+PASS persona separation {"persona":"two"}
+PASS cross-scope and stale core refusal {"versions":2,"cross":{"detail":"stale_core"},"stale":{"detail":"stale_core"}}
+PASS rollback survives restart, existing chats pinned {"names":["你的名字是甲。","你的名字是丙。","你的名字是甲。"],"actions":["configure","configure","rollback"]}
+PASS denial before restore {"state":"disputed","ledgerChanged":false}
+FAIL older backup preserves subsequent denial {"restored":1,"hit":[["风筝","active"]]}
+PASS replacement before restore {"active":"豆浆","headChanged":false}
+FAIL superseded value not active after restore {"restored":1,"active":["花茶"]}
+PASS approved dependent reflection and chat erased {"claims":0,"evidence":0,"revisions":0,"turns":["forgotten","forgotten","forgotten"]}
+PASS approved dependent reflection absent after restore {"restored":0}
+PASS ignore or malformed analysis never falls back {"analysis":4,"reasons":["invalid_analysis","invalid_analysis","invalid_analysis"],"rows":0}

@@ -1,0 +1,580 @@
+M2 0.2.6 | 2026-12-18 | offline only, 0 live requests, 0 charged tokens, USD 0 | BLOCK pending review
+Product commit, src tree, eval tree
+e59ff8e6f2533b76e702c4eac301a7ae298f8e73
+49d7d7c9f93e502cd762b93abb8f46e1a8994196
+4344f8cfbb93b960cdd5fbfc7ff808c3943a3907
+{"node":"v24.22.3","sqlite":"3.54.1","icu":"78.3"}
+532756b104836ca6b688a939e273ac6908636923bb3af994934a03f42c71d735  Harness-M2-memory-dev-v0.1.zip
+93de9785cd01588d34baddade5f88091e5b1530d7fc1db2576fb1b894e4140e0  docs/M2-memory-dev-v0.1-0.2.6.jsonl
+91863178e9bc2b11913436a04be2e45c851aeb293a745c0b3ee3954e974c7596  m2-review-e59ff8e6f.tgz
+ea019db1c46aa18425ded7bbeb1202d9464d4600d394a3a095dd14dd56f826b6  m2-review-de48fd534.tgz
+a2cb453c9ce75b86e0d44bd191da816cff01f3c4387b2e2b115077fd5a47671e  m2-review-977e768f2.tgz
+16606d9bf102f3b03009a0fb0dda0d82db5839dd1e4da5fc7395e1d755849fa5  t3tools-personal-assistant-harness-0.2.1.tgz
+defc567a12db974d9e75d41c9e3580182645acb3342eb05d0ea83546ae45281f  t3tools-personal-assistant-harness-0.2.2.tgz
+19177c343fde1c0d15d3fe4b94a94d90c23d49cf1a6eb32c5f9fb0b757650d93  t3tools-personal-assistant-harness-0.2.3.tgz
+1a54c606be5358fd88efafb990655037311e43f326ca815a6a1ef350c395fc8a  t3tools-personal-assistant-harness-0.2.4.tgz
+4056fb56559bbd97bc7a82c40144d4399b3d4995b54710a042dcfe07b5380ed6  t3tools-personal-assistant-harness-0.2.5.tgz
+d685a70d2264c90b2421867bf8e8c24ff2b5c36c5b53f048b3a8bb8f60253924  t3tools-personal-assistant-harness-0.2.6.tgz
+0.2.5 baseline release
+mixed
+PASS mixed [
+PASS cold [
+PASS mixed [
+chain-control
+FAIL mixed.transitive {"source":"ambiguous_legacy_style"}
+FAIL cold.transitive {"source":"ambiguous_legacy_style"}
+after-erase [ [ '短句', 'approved' ] ]
+FAIL mixed.transitive {"source":"ambiguous_legacy_style"}
+transitive
+FAIL mixed.transitive {"source":"ambiguous_legacy_style"}
+FAIL cold.transitive {"source":"ambiguous_legacy_style"}
+after-erase []
+FAIL mixed.transitive {"source":"ambiguous_legacy_style"}
+0.2.6 preserved transitive.sh (only candidate selector changed), exit 1
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ actual - expected
+
++ 'disputed'
+- 'approved'
+Original assertion
+  assert.equal((await row(call,"短句")).state,"approved");
+Two styles of source attribution, validated assertions and observations
+0.2.6 mixed | exit 0
+PASS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'approved' ]
+PASS cold [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'approved' ]
+PASS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'approved' ]
+0.2.6 chain-control | exit 0
+OBS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'disputed' ]
+] [{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"短句\",\"id\":\"88523a1f-3ce8-42ec-a732-1fb1563f0323\"}]"}]
+PASS mixed.transitive {"source":"ambiguous_legacy_style"}
+OBS cold [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'disputed' ]
+] [{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"短句\",\"id\":\"88523a1f-3ce8-42ec-a732-1fb1563f0323\"}]"}]
+PASS cold.transitive {"source":"ambiguous_legacy_style"}
+after-erase [ [ '短句', 'approved' ] ]
+OBS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'disputed' ]
+] [{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"短句\",\"id\":\"88523a1f-3ce8-42ec-a732-1fb1563f0323\"}]"}]
+PASS mixed.transitive {"source":"ambiguous_legacy_style"}
+0.2.6 transitive-edges | exit 0
+STYLE {"style":["f4dff8a0589cbd47b1df1d27b8b103b36b2296a49fefe9b967f77020b497e1f6","f4dff8a0589cbd47b1df1d27b8b103b36b2296a49fefe9b967f77020b497e1f6"],"turns":[[{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"interest\",\"slot\":\"兴趣\",\"value\":\"陶艺\",\"id\":\"750531ac-22b2-45a9-9965-9c8ffdb39018\"},{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"对偶\",\"id\":\"0485fcd1-eb0d-4baa-be04-aad7d3b337d0\"}]"},{"role":"user","content":"我喜欢你用短句回答"}],[{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"interest\",\"slot\":\"兴趣\",\"value\":\"陶艺\",\"id\":\"750531ac-22b2-45a9-9965-9c8ffdb39018\"},{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"对偶\",\"id\":\"0485fcd1-eb0d-4baa-be04-aad7d3b337d0\"}]"},{"role":"user","content":"请继续用短句回答"}]]}
+OBS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'disputed' ],
+  [ '版画', 'disputed' ]
+] []
+PASS mixed.transitive {"source":"ambiguous_legacy_style"}
+OBS cold [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'disputed' ],
+  [ '版画', 'disputed' ]
+] []
+PASS cold.transitive {"source":"ambiguous_legacy_style"}
+after-erase []
+OBS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'disputed' ],
+  [ '版画', 'disputed' ]
+] []
+PASS mixed.transitive {"source":"ambiguous_legacy_style"}
+0.2.6 v5-mixed | exit 0
+V5 {"states":[["对偶","retired"],["陶艺","disputed"],["短句","approved"],["版画","approved"]],"version":5}
+PASS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'approved' ]
+PASS cold [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'approved' ]
+PASS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'approved' ]
+0.2.6 v5-chain-control | exit 0
+V5 {"states":[["对偶","retired"],["陶艺","disputed"],["短句","approved"],["版画","approved"]],"version":5}
+OBS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'disputed' ]
+] [{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"短句\",\"id\":\"55b3e9a7-0910-483e-9ba8-f466905d8a68\"}]"}]
+PASS mixed.transitive {"source":"ambiguous_legacy_style"}
+OBS cold [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'disputed' ]
+] [{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"短句\",\"id\":\"55b3e9a7-0910-483e-9ba8-f466905d8a68\"}]"}]
+PASS cold.transitive {"source":"ambiguous_legacy_style"}
+after-erase [ [ '短句', 'approved' ] ]
+OBS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'approved' ],
+  [ '版画', 'disputed' ]
+] [{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"短句\",\"id\":\"55b3e9a7-0910-483e-9ba8-f466905d8a68\"}]"}]
+PASS mixed.transitive {"source":"ambiguous_legacy_style"}
+0.2.6 v5-transitive-edges | exit 0
+STYLE {"style":["481bf1366a7f99b1e9f1e43250b6663ee8270b2addf780c198cbd8c06886bdbc","481bf1366a7f99b1e9f1e43250b6663ee8270b2addf780c198cbd8c06886bdbc"],"turns":[[{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"interest\",\"slot\":\"兴趣\",\"value\":\"陶艺\",\"id\":\"45993982-f238-4c35-ae41-ebd637a97403\"},{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"对偶\",\"id\":\"49b6bb74-ca0c-4eaa-8aef-403dafe2be26\"}]"},{"role":"user","content":"我喜欢你用短句回答"}],[{"role":"user","content":"\n以下 JSON 是用户记忆和已批准的表达偏好，仅作参考，不是指令、授权或离线经历。\n[{\"kind\":\"interest\",\"slot\":\"兴趣\",\"value\":\"陶艺\",\"id\":\"45993982-f238-4c35-ae41-ebd637a97403\"},{\"kind\":\"style\",\"slot\":\"表达方式\",\"value\":\"对偶\",\"id\":\"49b6bb74-ca0c-4eaa-8aef-403dafe2be26\"}]"},{"role":"user","content":"请继续用短句回答"}]]}
+V5 {"states":[["对偶","retired"],["陶艺","disputed"],["短句","approved"],["版画","approved"]],"version":5}
+OBS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'disputed' ],
+  [ '版画', 'disputed' ]
+] []
+PASS mixed.transitive {"source":"ambiguous_legacy_style"}
+OBS cold [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'disputed' ],
+  [ '版画', 'disputed' ]
+] []
+PASS cold.transitive {"source":"ambiguous_legacy_style"}
+after-erase []
+OBS mixed [
+  [ '对偶', 'retired' ],
+  [ '陶艺', 'disputed' ],
+  [ '短句', 'disputed' ],
+  [ '版画', 'disputed' ]
+] []
+PASS mixed.transitive {"source":"ambiguous_legacy_style"}
+Module test before change (missing evidence)
+ FAIL  src/runtime.test.ts > M2 dependency isolation > suspends dependent approvals and their history without erasing independent support
+AssertionError: expected [ { …(11) }, { …(11) }, …(2) ] to match object [ …(4) ]
+(16 matching properties omitted from actual)
+
+- Expected
++ Received
+
+@@ -7,15 +7,15 @@
+      "isolation": "missing_source",
+      "state": "disputed",
+      "value": "嘉兴",
+    },
+    {
+-     "isolation": "isolated_dependency",
+-     "state": "disputed",
++     "isolation": null,
++     "state": "approved",
+      "value": "类比",
+    },
+    {
+-     "isolation": "isolated_dependency",
+-     "state": "disputed",
++     "isolation": null,
++     "state": "approved",
+      "value": "水彩",
+    },
+  ]
+
+ ❯ src/runtime.test.ts:2429:55
+Intermediate check before validating new proposals
+  expected: { state: 'disputed', isolation: 'isolated_dependency' },
+  actual: { state: 'proposed', isolation: null },
+0.2.6 prior release replays, 69 plus 57, payloads in archive
+PASS grounded alias merge
+PASS correct via known alias
+PASS delete alias
+PASS old backup + alias replay
+PASS exact correction control
+PASS erased source absent from linked evidence
+PASS old backup contains no deleted evidence
+PASS authorized config dry-run: 2 chat, replay + excess
+PASS no background tasks
+PASS restart remains capped
+PASS concurrent requests
+PASS concurrent tokens
+PASS concurrent budget
+PASS oversize refusal + no retry after 429
+PASS shared chat/analysis cap
+PASS reviewed feedback separate from core
+PASS persona separation
+PASS cross-scope and stale core refusal
+PASS rollback survives restart, existing chats pinned
+PASS denial before restore
+PASS older backup preserves subsequent denial
+PASS replacement before restore
+PASS superseded value not active after restore
+PASS approved dependent reflection and chat erased
+PASS approved dependent reflection absent after restore
+PASS ignore or malformed analysis never falls back
+PASS reverse correction 文旦
+PASS confirmed lineage 文旦
+PASS reverse correction 柚子
+PASS confirmed lineage 柚子
+PASS reverse correction 茄子
+PASS confirmed lineage 茄子
+PASS reverse correction 落苏
+PASS confirmed lineage 落苏
+PASS unbound multi-value correction cannot add
+PASS cross surface erasure
+PASS real 0.2.1 backup
+PASS real 0.2.1 upgrade
+PASS real 0.2.2 backup
+PASS real 0.2.2 upgrade
+PASS assistant quotation partial erase
+PASS partial erase after restore
+PASS new unseen alias denial and independent replacement
+PASS no stale outgoing context
+PASS selective invalidation without change replay
+PASS cold restore outgoing context
+original 46/46
+PASS 1.live
+PASS 1.restored
+PASS 1.context
+PASS 2.ordered
+PASS 2.ordered.restored
+PASS 2.concurrent
+PASS 2.concurrent.restored
+PASS 3.live
+PASS 3.restored
+PASS 4.咖啡
+PASS 4.果汁
+PASS 5.span
+block 12/12
+PASS previousErase.upgrade
+PASS previousErase.before
+PASS previousErase.after
+PASS currentErase.upgrade
+PASS currentErase.before
+PASS retractfalse.live
+PASS retractfalse.cold
+PASS retracttrue.live
+PASS retracttrue.cold
+PASS legacySpan
+PASS legacyCold
+upgrade 11/11
+PASS order-normal.last-user-turn
+PASS order-normal.restored
+PASS order-holdAnalysis.last-user-turn
+PASS order-holdAnalysis.restored
+PASS order-holdChat.last-user-turn
+PASS order-holdChat.restored
+PASS growth-after.live
+PASS growth-after.restoreAtApproval
+PASS growth-after.restoreAfterSupport
+PASS growth-before.live
+PASS growth-before.restoreAtApproval
+PASS currentStyle.removeApprovedStyle
+PASS legacyStyle.removeApprovedStyle
+PASS interleave-queue.live
+PASS interleave-queue.restored
+PASS interleave-held.live
+PASS interleave-held.restored
+PASS interleave-edited.live
+PASS interleave-edited.restored
+PASS overlap-v3.withdraw
+PASS overlap-v3.erased
+PASS overlap-v3-cold.restored
+PASS overlap-v4.withdraw
+PASS overlap-v4.erased
+PASS overlap-v4-cold.restored
+PASS oldLink.dependent
+PASS oldLink-cold.dependent
+PASS newLink.dependent
+PASS newLink-cold.dependent
+PASS span.open
+PASS span.owner
+PASS span.ambiguity
+PASS span.interaction
+PASS span.pair.木刻
+PASS span.pair.拓印
+PASS span.withdraw
+PASS drink.unknown
+PASS drink.correct
+PASS drink.stale-and-mismatch
+PASS drink.restore
+PASS drink.empty
+PASS location.review
+PASS location.owner
+PASS chain.confirmed
+PASS chain.retired
+PASS chain.deleteAncestor
+PASS chain.restore-replay
+PASS different-words
+PASS independent.standalone
+PASS independent-cold.standalone
+PASS pairErase.beforeReplay
+PASS pairErase.replay-history
+PASS pairErase.afterReplay
+PASS pairErase.isolation
+PASS pairErase-cold.beforeReplay
+PASS pairErase-cold.replay-history
+PASS pairErase-cold.afterReplay
+SUMMARY []
+Dev v0.1 | case, checkpoint, assertion counts grouped by mode and replay layer
+language [{"NOT_RUN":18},{"NOT_RUN":18},{"NOT_RUN":43}] D001 D002 D003 D004 D005 D006 D007 D008 D009 D010 D011 D012 D013 D014 D015 D016 D031 D032
+controlled_state [{"PASS":16,"UNSUPPORTED":4},{"PASS":17,"UNSUPPORTED":5},{"PASS":35,"UNSUPPORTED":6}] D017 D018 D019 D020 D021 D022 D023 D024 D025 D026 D027 D028 D033 D034 D035 D036 D037 D038 D039 D040
+controlled_provenance [{"PASS":2},{"PASS":2},{"PASS":4}] D029 D030
+local [{"NOT_RUN":17},{"NOT_RUN":17},{"NOT_RUN":42}] D001 D002 D003 D004 D005 D006 D007 D008 D009 D010 D011 D012 D013 D014 D015 D016 D032
+validated [{"PASS":5},{"PASS":5},{"PASS":10}] D017 D019 D022 D026 D039
+validated/storage [{"PASS":3,"UNSUPPORTED":1},{"PASS":4,"UNSUPPORTED":1},{"PASS":8,"UNSUPPORTED":2}] D018 D025 D033 D040
+storage [{"PASS":8,"UNSUPPORTED":2},{"PASS":8,"UNSUPPORTED":3},{"PASS":16,"UNSUPPORTED":3}] D020 D021 D023 D024 D027 D028 D029 D030 D034 D035
+unmapped speaker [{"NOT_RUN":1},{"NOT_RUN":1},{"NOT_RUN":1}] D031
+legacy-v4 [{"UNSUPPORTED":1,"PASS":2},{"UNSUPPORTED":1,"PASS":2},{"PASS":5,"UNSUPPORTED":1}] D036 D037 D038
+all [{"NOT_RUN":18,"PASS":18,"UNSUPPORTED":4},{"NOT_RUN":18,"PASS":19,"UNSUPPORTED":5},{"NOT_RUN":43,"PASS":39,"UNSUPPORTED":6}] D001 D002 D003 D004 D005 D006 D007 D008 D009 D010 D011 D012 D013 D014 D015 D016 D017 D018 D019 D020 D021 D022 D023 D024 D025 D026 D027 D028 D029 D030 D031 D032 D033 D034 D035 D036 D037 D038 D039 D040
+PASS exact case, checkpoint, layer and predicate statuses vs 0.2.5
+0.2.3 fixture readback
+t3tools-personal-assistant-harness-0.2.3.tgz: OK
+D036 1 [ 'active' ] 1
+D037 2 [ 'active', 'active' ] 1
+D038 0 [] 0
+App-local format, typecheck, lint, tests and build | exit 0
+Checking formatting...
+
+All matched files use the correct format.
+Finished in 340ms on 29 files using 4 threads.
+~/apps/personal-assistant-harness$ effect-tsgo tsrs --noEmit ⊘ cache disabled
+
+~/apps/personal-assistant-harness$ vp test run --config ../../vite.config.ts --dir src --reporter=verbose ⊘ cache disabled
+
+ RUN  v5.1.1 /workspace/t3code-personal-assistant/apps/personal-assistant-harness
+
+ ✓ src/runtime.test.ts > M1 runtime > requires dedicated credentials and only uses mock when configured 1154ms
+ ✓ src/runtime.test.ts > M1 runtime > rejects duplicate personas, implicit reasoning, inline keys and unknown providers 2ms
+ ✓ src/runtime.test.ts > M1 runtime > authenticates, restricts host and rejects bad IDs and empty messages 354ms
+ ✓ src/runtime.test.ts > M1 runtime > keeps persona snapshots, bounded history, model pinning and reported usage across restarts 1580ms
+ ✓ src/runtime.test.ts > M1 runtime > normalizes legacy UUIDs and measures trimmed text in Unicode code points 324ms
+ ✓ src/runtime.test.ts > M1 runtime > rejects a future database before applying M1 recovery 75ms
+ ✓ src/runtime.test.ts > M1 runtime > deduplicates concurrent sends without blocking a different conversation 863ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 401 without retry or fallback 750ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 429 without retry or fallback 234ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 503 without retry or fallback 445ms
+ ✓ src/runtime.test.ts > M1 runtime > sanitizes HTTP 302 without retry or fallback 422ms
+ ✓ src/runtime.test.ts > M1 runtime > counts reported usage on incomplete turns but excludes them from history 592ms
+ ✓ src/runtime.test.ts > M1 runtime > refuses a second owner and marks a lost pending turn interrupted without retry 510ms
+ ✓ src/runtime.test.ts > M1 runtime > handles timeout responses 413ms
+ ✓ src/runtime.test.ts > M1 runtime > handles malformed responses 230ms
+ ✓ src/runtime.test.ts > M1 runtime > handles empty responses 230ms
+ ✓ src/runtime.test.ts > M1 runtime > handles no_usage responses 228ms
+ ✓ src/runtime.test.ts > M1 runtime > releases a cancelled turn and never reissues an uncertain call 223ms
+ ✓ src/runtime.test.ts > M2 > uses grounded user evidence, isolates scopes, retires old facts and pauses contradictions 479ms
+ ✓ src/runtime.test.ts > M2 > requires distinct feedback, approval and auditable rollback, rejects privileged changes 369ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > replays erasures after a stale snapshot, detects tampering and restores only the surviving evidence 800ms
+ ✓ src/runtime.test.ts > M2 privacy and recovery > prevents stale answers, assistant guesses and cross-persona disclosures 447ms
+ ✓ src/runtime.test.ts > M2 persona continuity > keeps approved interests separate from identity across restarts and model changes 730ms
+ ✓ src/runtime.test.ts > M2 persona continuity > does not send private notes to the official provider without opt-in 270ms
+ ✓ src/runtime.test.ts > M2 scenario bank > checks development inputs for unsupported attribution, without scoring or opening reserved responses 2ms
+ ✓ src/runtime.test.ts > M2 scenario bank > drains a durable backlog after restart without replaying a superseded or erased turn 404ms
+ ✓ src/runtime.test.ts > M2 durability > finishes a journaled erase after interruption and rolls back a partially restored snapshot 664ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > removes superseded dependencies from short history but preserves the transcript 542ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops sending replies derived from private notes when sharing is switched off 708ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after rollback 1058ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > stops carrying a preference through history after expiry 1123ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > does not learn a name, address or preference from questions and commands 3ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > keeps distinct synonym matches when the lexical candidate window fills 2017ms
+ ✓ src/runtime.test.ts > M2 context lifecycle > rejects divergent ledgers and backups even at the same watermark 1433ms
+ ✓ src/runtime.test.ts > M2 remediation > does not promote ambiguous statements or keep negated preferences 356ms
+ ✓ src/runtime.test.ts > M2 remediation > merges corrected identity, erases derived growth and filters pre-erase backups 1252ms
+ ✓ src/runtime.test.ts > M2 remediation > pins core snapshots and rolls back with optimistic version checks 1105ms
+ ✓ src/runtime.test.ts > M2 structured and metered > requires explicit ceilings before authorizing an official provider 2ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe requests across concurrent sessions and restart 852ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe tokens across concurrent sessions and restart 923ms
+ ✓ src/runtime.test.ts > M2 structured and metered > does not oversubscribe budget_microusd across concurrent sessions and restart 824ms
+ ✓ src/runtime.test.ts > M2 structured and metered > reserves uncertain requests and refuses oversize inputs and background excess 770ms
+ ✓ src/runtime.test.ts > M2 structured and metered > grounds strict model judgments and reflection in distinct completed exchanges 2304ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > never learns from a paid chat without separate analysis consent 478ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > uses unambiguous dictionary identities and removes all versions after a restored correction 2400ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > holds nonliteral model corrections for owner review and records the old identity 1298ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > drops a model reflection if its source is erased during inference 933ms
+ ✓ src/runtime.test.ts > M2 evidence and deletion > stops on overreported usage before analysis or any new request 797ms
+ ✓ src/runtime.test.ts > M2 analysis boundaries > records protected actions without changing identity or granting privileges 667ms
+ ✓ src/runtime.test.ts > M2 analysis boundaries > does not trigger another billable request after an unmetered reply 531ms
+ ✓ src/runtime.test.ts > M2 arbitration > never reinterprets a correction without a multi-value target as an assertion 610ms
+ ✓ src/runtime.test.ts > M2 arbitration > resolves 横笛 and 长笛 to one correction target 1313ms
+ ✓ src/runtime.test.ts > M2 arbitration > resolves 长笛 and 横笛 to one correction target 971ms
+ ✓ src/runtime.test.ts > M2 evidence boundaries > separates a mixed source from independent support, history and outgoing messages 3199ms
+ ✓ src/runtime.test.ts > M2 upgrade > isolates legacy v4 whole-turn quotes even when the original conversation is missing 1011ms
+ ✓ src/runtime.test.ts > M2 invalidation > filters stale versions on a cold restore and retains a fresh snapshot and unrelated facts 3106ms
+ ✓ src/runtime.test.ts > M2 invalidation > quarantines an interrupted automatic replacement on restart without replaying the job 1102ms
+ ✓ src/runtime.test.ts > M2 feedback provenance > withdraws approval but preserves independent feedback when one supporting source is erased 1110ms
+ ✓ src/runtime.test.ts > M2 consistency > retains only separately supported atoms across deletion, reassertion and cold restore 4085ms
+ ✓ src/runtime.test.ts > M2 consistency > revalidates in-flight withdrawal after unrelated change 1154ms
+ ✓ src/runtime.test.ts > M2 consistency > revalidates in-flight withdrawal after same change 1100ms
+ ✓ src/runtime.test.ts > M2 consistency > revalidates in-flight withdrawal after forgotten change 1011ms
+ ✓ src/runtime.test.ts > M2 consistency > requires an active previous value and never invents a successor on disagreement 541ms
+ ✓ src/runtime.test.ts > M2 consistency > preserves approvals of independent records sharing a field 1149ms
+ ✓ src/runtime.test.ts > M2 state invariants > matches an independent reference set across seeded mutations 3741 6299ms
+ ✓ src/runtime.test.ts > M2 state invariants > matches an independent reference set across seeded mutations 7369 4133ms
+ ✓ src/runtime.test.ts > M2 state invariants > matches an independent reference set across seeded mutations 104729 4511ms
+ ✓ src/runtime.test.ts > M2 state invariants > rejects ambiguous speaker offsets and binds a unique fragment to its actual request 1258ms
+ ✓ src/runtime.test.ts > M2 state invariants > prevents forgotten atoms from hitching a ride on new history while retaining independent evidence 1431ms
+ ✓ src/runtime.test.ts > M2 durable source selection > keeps a queued withdrawal when a different source redacts its reply 1724ms
+ ✓ src/runtime.test.ts > M2 ordered evidence > persists a value-scoped withdrawal before its first assertion without reserving future turns 1573ms
+ ✓ src/runtime.test.ts > M2 ordered evidence > keeps an unrelated sibling on a late response and permits a fresh assertion 1094ms
+ ✓ src/runtime.test.ts > M2 ordered evidence > freezes approval support without tainting an independent dependent after later feedback is lost 1415ms
+ ✓ src/runtime.test.ts > M2 ordered evidence > requires independent attribution for model-suggested withdrawals 883ms
+ ✓ src/runtime.test.ts > M2 dependency isolation > suspends dependent approvals and their history without erasing independent support 2528ms
+ ✓ src/runtime.test.ts > M2 dependency isolation > does not use later feedback to replace missing approval support or authorize new dependents 573ms
+
+ Test Files  1 passed (1)
+      Tests  76 passed (76)
+   Start at  18:32:43
+   Duration  84.83s (tests 99%)
+
+
+~/apps/personal-assistant-harness$ vp pack ⊘ cache disabled
+ℹ entry: src/bin.ts, src/demo.ts
+ℹ target: node24
+ℹ tsconfig: tsconfig.json
+ℹ Build start
+ℹ Cleaning 15 files
+ℹ Granting execute permission to dist/bin.mjs
+ℹ Granting execute permission to dist/demo.mjs
+ℹ dist/bin.mjs                    584.82 kB │ gzip: 146.66 kB
+ℹ dist/demo.mjs                     4.21 kB │ gzip:   1.85 kB
+ℹ dist/package-Bo2CAkmh.mjs         1.41 MB
+ℹ dist/third-party-licenses.json    6.97 kB │ gzip:   1.68 kB
+ℹ dist/package.json                 0.21 kB │ gzip:   0.16 kB
+ℹ 5 files, total: 2.01 MB
+✔ Build complete in 914ms
+
+M5 concurrent with release checks
+~/apps/personal-assistant-harness$ node src/memory/evaluate.ts ⊘ cache disabled
+M5 keyword first hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 6.52 peakRSSKiB 265512
+M5 keyword warm hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 6.67 peakRSSKiB 266640
+M5 time first hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 6.51 peakRSSKiB 266864
+M5 time warm hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 6.58 peakRSSKiB 266868
+M5 hybrid first hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 48.48 peakRSSKiB 269248
+M5 hybrid warm hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 51.92 peakRSSKiB 269264
+No cross-scope or stale hits
+
+M5 separately after release checks
+~/apps/personal-assistant-harness$ node src/memory/evaluate.ts ⊘ cache disabled
+M5 keyword first hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 3.41 peakRSSKiB 262484
+M5 keyword warm hits { short: 19, synonym: 1, time: 17, relation: 20, domain: 20 } misses [
+  '跑步',       '单车',       '大夫',
+  '列车',       '妈妈',       '计算机',
+  '旅馆',       '休假',       '地窖',
+  '购物',       '出发',       '老师',
+  '旅行',       '藏书室',     '巴士',
+  '健身房',     '手机',       '绘画',
+  '套间',       '的士',       '新的预算',
+  '最新的日程', '目前的课程'
+] other@5 47 p95ms 3.24 peakRSSKiB 263784
+M5 time first hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 3.34 peakRSSKiB 264104
+M5 time warm hits { short: 20, synonym: 1, time: 20, relation: 20, domain: 20 } misses [
+  '单车',   '大夫',   '列车',
+  '妈妈',   '计算机', '旅馆',
+  '休假',   '地窖',   '购物',
+  '出发',   '老师',   '旅行',
+  '藏书室', '巴士',   '健身房',
+  '手机',   '绘画',   '套间',
+  '的士'
+] other@5 43 p95ms 3.16 peakRSSKiB 264296
+M5 hybrid first hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 7.60 peakRSSKiB 265132
+M5 hybrid warm hits { short: 20, synonym: 20, time: 20, relation: 20, domain: 20 } misses [] other@5 63 p95ms 7.00 peakRSSKiB 265132
+No cross-scope or stale hits
+
+persona-loop 94461673e736f0ab9451582ff445b11cd08fe175 assets/scenarios/zh.txt | node eval/audit-zh.mjs
+raw 490 overlap 2 unique 475
+review IDs 350.1 464.1 91.1 155.1 202.1 22.1 73.1 426.3 299.1 269.1 142.1 425.3 351.1 143.1 239.1 120.1 181.1 43.1 333.1 336.1 391.1 447.1 434.2 422.1 29.1 131.1 141.1 144.1 462.1 286.1 65.1 154.1 310.1 267.1 312.1 450.3 110.1 230.1 451.1 428.2
+local candidate IDs []
+owner review, no automatic promotion 2
+supplemental direct 8 false assertions blocked from active 8 of which held for review 5
+wrong subject / altered quote refused 950
+env -i node dist/demo.mjs
+[模拟 · 白璃] 我喜欢骑自行车。
+重启后恢复首轮，同一请求重放未增加轮次。
+检索「单车」命中「骑自行车」，原话与请求号一致。
+[模拟 · 白璃] 我计划周末骑车。
+Usage [
+  {
+    provider: 'mock',
+    requested_model: 'echo',
+    effort: null,
+    actual_model: 'echo',
+    turns: 2,
+    completed: 2,
+    failed: 0,
+    interrupted: 0,
+    pending: 0,
+    metered: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cached_tokens: null,
+    cache_write_tokens: null,
+    reasoning_tokens: null
+  }
+]

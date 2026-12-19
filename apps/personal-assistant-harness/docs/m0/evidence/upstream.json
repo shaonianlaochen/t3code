@@ -1,0 +1,510 @@
+[
+  {
+    "repo": "ShenSeanChen/waku-agent",
+    "commit": "53358d9ada438ca1239024f695b0dadf74fd377b",
+    "date": "2026-12-15T22:27:02-08:00",
+    "tree": "b475c3717c510bc0e024ae026cecd4029e120217",
+    "files": {
+      "LICENSE": {
+        "blob": "5e70b20ee348100405c450b7a7960d9de2289328",
+        "sha256": "8563dbb95876e4de5074bf447764678b11e58bffea29d80dc656443f3812914e"
+      },
+      "LICENSE-BRAND": {
+        "blob": "25cc21440932e7681a09fb108cbcba77a7dd1ce6",
+        "sha256": "52af243e0f8c50c4d89deb3f9a732d9a8225069ae19c63a6d99e91c9b83701e6"
+      },
+      "README.md": {
+        "blob": "38338e7140bcb1f1236bdd26604d0ad26a7e83f2",
+        "sha256": "e17e7e55b3ba485b354f147c41d83487b778875a949cc99525f47ffc0ba9a6af"
+      },
+      "evals/deterministic/test_outbox.py": {
+        "blob": "1632bc37d7720cacd8a10676a56f78dc48c040a5",
+        "sha256": "38358c57004773f3598c9bec4659be86d23870311b20db6bd9ce3fc67a62846a"
+      },
+      "hosted/LICENSE": {
+        "blob": "3ccedb444d6d8ab28ed3224a3dfc17997af51c63",
+        "sha256": "d6ebf98629f6cc4f88e92afa1f8e4ac2854f2091297e6c159a59a714b327333c"
+      },
+      "pyproject.toml": {
+        "blob": "08d5dc1561aaae1dda39aea4a0778cf00a4696e5",
+        "sha256": "2fd28f4a56ea10ada333dac53f1099bd42d1d93b4fa29ee8ae0db89c00092b6e"
+      },
+      "waku/alwayson/approvals.py": {
+        "blob": "d99bdfebee418d1f3c50ac4787ac26f840d2f644",
+        "sha256": "ab6e2b1170025601208e8aede17c9ca42fc5ff5a8d0ac2b157d786486d81cf38"
+      },
+      "waku/alwayson/outbox.py": {
+        "blob": "72ebe519c732c6ecfa3b8b6be975e1d6675cbcbf",
+        "sha256": "2f82ca0f925d1d5ddd2d69e5e7b3d84a914458f8d21fe84c251f29ac6fda3933"
+      },
+      "waku/alwayson/worker.py": {
+        "blob": "a280b68c858453af20c453ec78c4dfa304ba58c2",
+        "sha256": "3260c72414b011998d90b2a3c333b27ed12cc8cf784ab0d5bc8d2f34cac3ec89"
+      },
+      "waku/db.py": {
+        "blob": "2267abebfb0592c82c49c72e4db42962c3c5645b",
+        "sha256": "f93b3d07006bef1666cac79ebb945c03df8fae4e6b88db73cdef08d0d0b12e3b"
+      },
+      "waku/memory/__init__.py": {
+        "blob": "127f630d499d463580b8a744f82999f91f978894",
+        "sha256": "f9d5f4bf6d6686f5a07c0970a8e701e3680e903ea7b6ee58d2a773c8e52eaa6c"
+      },
+      "waku/memory/consolidation.py": {
+        "blob": "a54651e48fcc583e41e640b9893821bbf4e35e15",
+        "sha256": "f615611c7b91853728d350333cebc8c026f38eda7f8c4741f990f26185d1dd42"
+      },
+      "waku/memory/tool_note.py": {
+        "blob": "67f1d1299c1b2b312a43a1489c8a08a59cdc52cb",
+        "sha256": "a819faf1c3546a3e5493c456b26f34b3fe41c57e77fd0153da780627160ee1da"
+      },
+      "waku/ops/static/fonts/OFL-InstrumentSans.txt": {
+        "blob": "26bd2f954bfa282d235370728095db97d8a36f6f",
+        "sha256": "9e27a72ed30eb49a08678f6a5d6ed98ec7ba5368f541637ee0683ec9134ef966"
+      },
+      "waku/ops/static/fonts/OFL-JetBrainsMono.txt": {
+        "blob": "821a3dac22aff15a1f1c9689a1d79c45bb58ca39",
+        "sha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d"
+      },
+      "waku/ops/static/fonts/OFL-PlayfairDisplaySC.txt": {
+        "blob": "31d65e67f17cca0dbe853b28c8224bc4cdec7ce9",
+        "sha256": "e414e07f7a4da16ed47ebec80d52dd79f21d3ca42bc92385a755d8078a038814"
+      }
+    },
+    "url": "https://github.com/ShenSeanChen/waku-agent/tree/53358d9ada438ca1239024f695b0dadf74fd377b",
+    "subject": "Bump to 0.1.20 (#488)",
+    "tracked": 785,
+    "test_paths": 286,
+    "workflows": 5,
+    "locks": [
+      "uv.lock"
+    ],
+    "runtime": ">=3.11",
+    "dependencies": [
+      "anthropic>=0.40",
+      "openai>=1.50",
+      "python-dotenv>=1.0",
+      "rich>=13.0",
+      "mcp>=2.1"
+    ]
+  },
+  {
+    "repo": "PersonalClaw/PersonalClaw",
+    "commit": "eec2e9e60f98837517571e22a5907be4c3fef3ea",
+    "date": "2026-12-15T04:56:01Z",
+    "tree": "79be80476ddf06f7b040ddd340ecf6def61a9f57",
+    "files": {
+      "LICENSE": {
+        "blob": "223260d240c9ad17bd52b20915656d8f852264d8",
+        "sha256": "865fba3bf935de391c667c4d3ec22e8866a069fc0561480af525b763d5eb1c37"
+      },
+      "README.md": {
+        "blob": "608cf621220e88abb9bf2469b096fc1e21e6d26b",
+        "sha256": "7fd8ba373ca99d8ad309474ee47ea45326d45d0913067774ff710de5a1165a25"
+      },
+      "pyproject.toml": {
+        "blob": "ea227aa52f9998a942734b8801fde53884a6aef2",
+        "sha256": "541171519549c5399a3710f324675b379270d828cc35a0cc86df934c756317f8"
+      },
+      "src/personalclaw/acp/permission_authority.py": {
+        "blob": "3e9a0cdcfe1aa12dedb437570e836a9ba2acfee8",
+        "sha256": "50ce1fa75deeb18f8474c9215b4be5890e023d765c840c14a4ff06ada7633378"
+      },
+      "src/personalclaw/apps/native/bundled-chat/LICENSE": {
+        "blob": "223260d240c9ad17bd52b20915656d8f852264d8",
+        "sha256": "865fba3bf935de391c667c4d3ec22e8866a069fc0561480af525b763d5eb1c37"
+      },
+      "src/personalclaw/apps/native/mcp-tools/LICENSE": {
+        "blob": "223260d240c9ad17bd52b20915656d8f852264d8",
+        "sha256": "865fba3bf935de391c667c4d3ec22e8866a069fc0561480af525b763d5eb1c37"
+      },
+      "src/personalclaw/apps/native/ollama-models/LICENSE": {
+        "blob": "223260d240c9ad17bd52b20915656d8f852264d8",
+        "sha256": "865fba3bf935de391c667c4d3ec22e8866a069fc0561480af525b763d5eb1c37"
+      },
+      "src/personalclaw/dashboard/memory_write_gate.py": {
+        "blob": "42a5919d8c9a37154acb6d0ca4d68b3d07445016",
+        "sha256": "7fa450d05a9f54058963146bfa3aadb8ec12478643c05b3dc00a78d9bab841b7"
+      },
+      "src/personalclaw/memory_formation.py": {
+        "blob": "d92474b9ce1a6934d339414a2caf0698b4bd582c",
+        "sha256": "1141d73831552f1854d985b6d74cf0ab5e8a90ad08da9a8da2bb53b312367010"
+      },
+      "src/personalclaw/memory_providers/base.py": {
+        "blob": "f41a310e9c139f72d038bcfbdab6ff9e99f16f42",
+        "sha256": "5c28262d048dff4a67fc60d97cf316f8001f082a7ab10157ae026da472b7c341"
+      },
+      "src/personalclaw/proactive/autoexec.py": {
+        "blob": "431d7607737680c192a581fa20b2049ad2b352c4",
+        "sha256": "9b1b4b18b702dff415a5b6d45db5119320e4906be473c77590537fd838f0cb43"
+      },
+      "src/personalclaw/proactive/pipeline.py": {
+        "blob": "b5fbc34f777bcded4784f06cd39fd59372a7a039",
+        "sha256": "236185325405e7cf50f245ff59fb3830ccf4f0ed08a08598719900282ac6bbdf"
+      },
+      "tests/test_memory_formation.py": {
+        "blob": "f5332e8baaf84a4d7696c367f9792433ff34c9dd",
+        "sha256": "cb0c1fe71d791374f33bf6aab77ed39fcdd99dab633026b34bce7ec09b58b9ca"
+      },
+      "tests/test_proactive_autoexec.py": {
+        "blob": "109833b735d8f38c9b3a26ce964f68c7e94afa9e",
+        "sha256": "7031ce90aa3b31f23c0db55677906fb073076e72a175888916cd8eab08f0f1cf"
+      }
+    },
+    "url": "https://github.com/PersonalClaw/PersonalClaw/tree/eec2e9e60f98837517571e22a5907be4c3fef3ea",
+    "subject": "fix(web): each Doctor card is a headed section with its checks listed and its own Investigate name (#6701)",
+    "tracked": 10776,
+    "test_paths": 5548,
+    "workflows": 31,
+    "locks": [
+      "flake.lock",
+      "package-lock.json",
+      "uv.lock"
+    ],
+    "runtime": ">=3.12,<3.14",
+    "dependencies": [
+      "aiohttp>=3.9,<4",
+      "websockets>=12,<18",
+      "cron-descriptor>=1.4,<3",
+      "croniter>=2.0,<3",
+      "python-dateutil>=2.8,<3",
+      "numpy>=1.21,<3",
+      "snowballstemmer>=1.0",
+      "packaging>=23.0",
+      "pip>=22.3",
+      "pysqlite3-binary>=0.5.4; sys_platform == 'linux' and platform_machine == 'x86_64'",
+      "sqlite-vec>=0.1,<1",
+      "python-docx>=1.1,<2",
+      "pdfplumber>=0.11,<1",
+      "python-pptx>=0.6.21,<2",
+      "html2text>=2020.1.16",
+      "reportlab>=4,<6",
+      "trafilatura>=2,<3",
+      "nh3>=0.2",
+      "openpyxl>=3.1,<4",
+      "Pillow>=13,<14",
+      "tree-sitter>=0.21,<1",
+      "tree-sitter-language-pack>=1.15.7,<2",
+      "httpx>=0.27",
+      "certifi>=2026.10.19",
+      "idna>=3.18,<4",
+      "PyYAML>=6,<7",
+      "python-dotenv>=1.0",
+      "tzdata>=2024.1",
+      "zstandard>=0.23,<1",
+      "argon2-cffi>=23,<26",
+      "cryptography>=42",
+      "jsonschema>=4",
+      "mcp>=1.10,<2",
+      "urllib3>=2.8.0"
+    ]
+  },
+  {
+    "repo": "letta-ai/letta-code",
+    "commit": "637c766b96c6d9b946d4bc60b23727a26d10362f",
+    "date": "2026-12-16T03:53:58Z",
+    "tree": "754f459b90dd3c6f79b2bd19a2632d6405b89b3e",
+    "files": {
+      "LICENSE": {
+        "blob": "e72f5de5dd5610ee3fee7feb791ebff246cc931e",
+        "sha256": "036e78b9d7dd33ae5b378fdda973b4aad7901c8d8371a0ae40fae1f6659a89d0"
+      },
+      "README.md": {
+        "blob": "6b09e6cf359981d7c2a6c225a6fa1b8617a8435b",
+        "sha256": "7543b5df7349bb8fbdbf7f377a161c3163b6ff062a9c6f7b7430a5ca9a3d0abe"
+      },
+      "package.json": {
+        "blob": "399f6b4a10b5485a3c57987fa0951102f4d531be",
+        "sha256": "d0b16545ebc336a87db153a63cb815410da77018d4c382fc130193cdce260117"
+      },
+      "src/agent/memory-post-turn-sync.test.ts": {
+        "blob": "f9da7c9097c3be1cdf53702e23245cdf0b9c8699",
+        "sha256": "c89b2cd0a29d1290abdf1c02bcbfb534bc92ba43bd7870d3956e8874d795544f"
+      },
+      "src/agent/memory-post-turn-sync.ts": {
+        "blob": "655c60560b8bbdfa6b710d15ef7ac734cadd1a9f",
+        "sha256": "45cb94b8c0335a8a347c7c8a2cbbff1844e4bcf2fd0448ec95d79364d75e0090"
+      },
+      "src/agent/memory-sync.ts": {
+        "blob": "e861d12b365553d12b6043830272900f9771d5d3",
+        "sha256": "84988a0a054b8d52e821e33b7eebe8ca8a7c906e3a18e6233d9aac6221dc2cac"
+      },
+      "src/permissions/memory-perimeter.test.ts": {
+        "blob": "dbaae33be331105615108e4a56c9b12e73b30d2e",
+        "sha256": "99933a4117c39dd9aadd0828611806b8e86980f4d64c673398081ff13d2e95b0"
+      },
+      "src/permissions/memory-perimeter.ts": {
+        "blob": "53a49f775b7a7a2bd8bbe4dc07428c50fead73d8",
+        "sha256": "6cef7e04b79cab2eeb7a5c916be3ef027c6540e88ba56187f0401f7224edd750"
+      },
+      "src/skills/builtin/letta/self-configuration/LICENSE": {
+        "blob": "3f2802f9e8bb5b19a751141c78258ccb9b315bab",
+        "sha256": "cffc4dad09f368acfaeb8a98656ad55a144674ebf36bf35bd53d7f00e5b2b99a"
+      },
+      "src/skills/builtin/shared/music-generation/LICENSE": {
+        "blob": "61c1c47ce5964af14a44759b75bd61e5925a898c",
+        "sha256": "4ab5e9af2296f748eefa6c0696667f83aa9c0edda7b6972785966b60644b3da6"
+      },
+      "src/skills/builtin/shared/speech-generation/LICENSE": {
+        "blob": "61c1c47ce5964af14a44759b75bd61e5925a898c",
+        "sha256": "4ab5e9af2296f748eefa6c0696667f83aa9c0edda7b6972785966b60644b3da6"
+      },
+      "src/telemetry/index.ts": {
+        "blob": "2e1585b387855eefc6efe6d665b00fa57ffd118a",
+        "sha256": "6072180b9409f87db6e97a7b681794b1010f3981d27deef3d52949d9e7610e69"
+      }
+    },
+    "url": "https://github.com/letta-ai/letta-code/tree/637c766b96c6d9b946d4bc60b23727a26d10362f",
+    "subject": "fix(handoff): retry offline computer lookups after a launch disconnect (#6327)",
+    "tracked": 2511,
+    "test_paths": 555,
+    "workflows": 23,
+    "locks": [
+      "bun.lock",
+      "flake.lock"
+    ],
+    "runtime": {
+      "bun": ">=1.3.2",
+      "node": "^22.23.4 || ^24.22.1 || ^26.12.1"
+    },
+    "dependencies": {
+      "@cursor/sdk": "1.1.0",
+      "@earendil-works/pi-ai": "^1.6.0",
+      "@letta-ai/letta-agent-sdk": "0.8.91",
+      "@letta-ai/letta-client": "^1.10.2",
+      "@letta-ai/trajectory": "0.2.0",
+      "@modelcontextprotocol/client": "2.4.0",
+      "@modelcontextprotocol/sdk": "1.32.2",
+      "@pierre/diffs": "1.2.2",
+      "@scarf/scarf": "^1.4.0",
+      "@shikijs/langs": "4.0.2",
+      "ajv": "8.20.0",
+      "cron-parser": "^5.6.1",
+      "cross-spawn": "^7.0.6",
+      "glob": "^14.0.6",
+      "ink": "5.2.1",
+      "ink-link": "^4.1.0",
+      "minimatch": "^11.0.8",
+      "node-pty": "^1.1.0",
+      "open": "^10.2.0",
+      "react": "18.3.1",
+      "sharp": "^0.35.5",
+      "shiki": "^4.0.2",
+      "strip-ansi": "^7.2.0",
+      "ws": "^8.19.0",
+      "zod": "4.6.7"
+    }
+  },
+  {
+    "repo": "tashfeenahmed/scallopbot",
+    "commit": "107818eb84de7a83b99c24392e82e6a24fa2676e",
+    "date": "2026-11-17T22:36:22Z",
+    "tree": "ffe6d2805bd47354f35246a23cdbec5df004da56",
+    "files": {
+      "LICENSE": {
+        "blob": "8eb2b075b37107bd0403ddacc47ddcb97d46843b",
+        "sha256": "d32d45dfea4847f158db264ae8afb67f1a390e4f28cf18bf088a564f44c7f0b9"
+      },
+      "README.md": {
+        "blob": "73b62418dcbe51986c2a636b42e42003442b87df",
+        "sha256": "76f0b1f7d9af045165c391d093b22a7ba55c5ffc8e691eafb3b64ff8fe626a1d"
+      },
+      "package.json": {
+        "blob": "39aaa6e269488fab448bda5cf717ead4147d50c4",
+        "sha256": "3632cc0c7c900ba9f6c2ca84cd0fd71108f5eb3e9187289b0aa929c363e627b6"
+      },
+      "src/memory/gardener-multi-user-privacy.test.ts": {
+        "blob": "1cf76a0b77f7f70bb2126fce78b734dc6c6299de",
+        "sha256": "0f69819f936d446c23fda9040da3ddb625d7ff9818bc277a98c98dbc115f4e86"
+      },
+      "src/memory/recall.ts": {
+        "blob": "dfbc071f7d7deb53c43c79934a738ef7e1d99e83",
+        "sha256": "9c3628f474d4f9e4f8a543e506bf466f2e20e5d2c6c70c8b076c92eaa7be3030"
+      },
+      "src/memory/reflection.ts": {
+        "blob": "3ae00f9e2b171ca4b7831e598172c855dfaf83b1",
+        "sha256": "7b7434d0501c50d33c0c400c751df80e2af681c5a81b8d4d5058775a39aa7521"
+      },
+      "src/memory/self-reflection-provenance.test.ts": {
+        "blob": "205df1076b261bbb51b8d61ca3ba62297da9dd0e",
+        "sha256": "526a913cfb9302258569df36b5b5d0bce2f7462a54e5a584d70da8218eaea74b"
+      },
+      "src/proactive/message-safety.ts": {
+        "blob": "a96f2fa9577c2cc9b90f45f90f1d7156e09e915a",
+        "sha256": "5f7d411c3ece3cc459cb1c88472bfd3faff90902153f9b88e13ac2265eedf7ec"
+      },
+      "src/proactive/outbound-queue.ts": {
+        "blob": "4f1a124b43a6d47faa4895b15e2cc91129dbad0e",
+        "sha256": "8fb5b5b6da59ce2ceb9db19311e59d89e49ba6d654cc8922132c341987156e5a"
+      },
+      "src/proactive/scheduler-durable-task.test.ts": {
+        "blob": "7314aa9d671e8392e46b5dcbe0082915e221aba0",
+        "sha256": "28a442d0c50dd23599232a2e276020d3e990b70eb994db28d41319e39770c56a"
+      }
+    },
+    "url": "https://github.com/tashfeenahmed/scallopbot/tree/107818eb84de7a83b99c24392e82e6a24fa2676e",
+    "subject": "docs(readme): mark ScallopBot as in maintenance mode (#37)",
+    "tracked": 852,
+    "test_paths": 288,
+    "workflows": 1,
+    "locks": [
+      "package-lock.json"
+    ],
+    "runtime": {
+      "node": ">=24.0.0"
+    },
+    "dependencies": {
+      "@anthropic-ai/sdk": "^0.72.1",
+      "acorn": "^8.15.0",
+      "afinn-165": "^2.0.2",
+      "agent-browser": "^0.31.1",
+      "bcrypt": "^6.0.0",
+      "better-sqlite3": "^12.6.2",
+      "chalk": "^5.6.2",
+      "commander": "^14.0.3",
+      "discord.js": "^14.26.4",
+      "dotenv": "^17.2.3",
+      "fflate": "^0.8.2",
+      "grammy": "^1.39.3",
+      "groq-sdk": "^0.37.0",
+      "ical.js": "^2.2.1",
+      "imapflow": "^2.2.1",
+      "js-yaml": "^4.3.0",
+      "mailparser": "^3.9.33",
+      "nanoid": "^5.1.6",
+      "node-cron": "^4.2.1",
+      "nodemailer": "^10.0.13",
+      "openai": "^6.17.0",
+      "pino": "^10.3.0",
+      "tsx": "^4.0.0",
+      "ws": "^8.21.0",
+      "zod": "^4.3.6"
+    }
+  },
+  {
+    "repo": "openclaw/openclaw",
+    "commit": "3b7d3278c8c5f6587c991a877bf9408b83f994b0",
+    "date": "2026-12-16T14:33:47+08:00",
+    "tree": "ccad6b9efa23e72d56b68191d8a60ac73b09db6d",
+    "files": {
+      "LICENSE": {
+        "blob": "ed064819ab537575d0cad902f7e5af4a3488b1d0",
+        "sha256": "9efd316ecf1c4c60f6fd5d26433142fff2b6794d7d328e9bc6179b29bf9c82a4"
+      },
+      "README.md": {
+        "blob": "75f5456e7ed3d0e615e7e5655bd5f2d5a949f239",
+        "sha256": "a9238b93a1b52efe9519fe042be4eb541f9938df43bd0caa10700147a39b47c8"
+      },
+      "docs/tools/acp-agents.md": {
+        "blob": "5f941d655532721a38c23126c0c60a008a06a09e",
+        "sha256": "dfbcf35bb2405e60b54f6b9bd6b34ead8f1118e3b0500122bd472b400a9271f0"
+      },
+      "package.json": {
+        "blob": "9e7fd905ab6b1a968fb85e954ae8a02ff3cd76e0",
+        "sha256": "673ea8b30c8e20f2fdc23631ba0ce91cb76cc01c88de54e99fccfa41facc3e10"
+      },
+      "src/acp/approval-classifier.ts": {
+        "blob": "bdaf978922fb7563bf2c86ce71a6f0b21cdc06b6",
+        "sha256": "fa578fd59d337ab3d92f8c9f6aa90af5025bb76553ed8730d6610c0bc1d64ef5"
+      },
+      "src/acp/control-plane/manager.accepted-ownership.test.ts": {
+        "blob": "042ffd54d309ecb2b288f9b9707ba37af86c789e",
+        "sha256": "c223eb648aa2648e204eb363616c5c64b496864a525e8cda8842bf12c73cb1a2"
+      },
+      "src/acp/control-plane/manager.ts": {
+        "blob": "136837ef686b9b2f5e45478e97edeed689c6be29",
+        "sha256": "2b9441e73259b4400c7bd552c3e2fd364f8eba544e97bca44b82f97e0c205c3c"
+      },
+      "src/acp/translator.ts": {
+        "blob": "ec2d3267b39956cd5b54b6eebd13bc8cf6afcfa6",
+        "sha256": "77dcbea540c020533c1e1f9df5ef1c7ef0cd2a16fbe2784511072e9df78354a1"
+      }
+    },
+    "url": "https://github.com/openclaw/openclaw/tree/3b7d3278c8c5f6587c991a877bf9408b83f994b0",
+    "subject": "fix(macos): recover notarization after an audit mount disappears (#224278)",
+    "tracked": 69931,
+    "test_paths": 24106,
+    "workflows": 133,
+    "locks": [
+      "pnpm-lock.yaml"
+    ],
+    "runtime": {
+      "node": ">=24.16.0 <25 || >=26.1.0"
+    },
+    "dependencies": {
+      "@agentclientprotocol/sdk": "2.1.0",
+      "@anthropic-ai/sdk": "0.137.0",
+      "@babel/generator": "8.1.3",
+      "@babel/parser": "8.1.3",
+      "@babel/traverse": "8.1.3",
+      "@clack/core": "1.6.0",
+      "@clack/prompts": "1.9.0",
+      "@earendil-works/pi-tui": "1.4.0",
+      "@google/genai": "2.32.0",
+      "@grammyjs/transformer-throttler": "1.2.1",
+      "@homebridge/ciao": "1.3.12",
+      "@lydell/node-pty": "1.2.0-beta.18",
+      "@modelcontextprotocol/client": "2.4.0",
+      "@modelcontextprotocol/core": "2.4.0",
+      "@modelcontextprotocol/node": "2.1.2",
+      "@modelcontextprotocol/sdk": "1.32.2",
+      "@modelcontextprotocol/server": "2.4.0",
+      "@mozilla/readability": "0.6.0",
+      "@openclaw/ai": "workspace:*",
+      "@openclaw/fs-safe": "0.28.2",
+      "@openclaw/proc-safe": "0.7.0",
+      "@openclaw/proxyline": "0.4.3",
+      "@opentelemetry/semantic-conventions": "1.44.0",
+      "@resvg/resvg-js": "2.6.2",
+      "@silvia-odwyer/photon-node": "0.3.4",
+      "@trycua/cua-driver": "0.37.0",
+      "@types/pg": "8.23.1",
+      "acorn": "8.19.0",
+      "agentprofiles": "0.2.0",
+      "chalk": "6.0.1",
+      "chrome-devtools-mcp": "1.12.0",
+      "clawpdf": "0.3.4",
+      "commander": "15.1.0",
+      "croner": "10.0.1",
+      "diff": "9.0.0",
+      "dotenv": "18.0.10",
+      "esbuild": "0.28.2",
+      "execa": "10.2.1",
+      "express": "5.3.0",
+      "fast-uri": "4.2.4",
+      "file-type": "22.3.0",
+      "grammy": "1.48.0",
+      "hosted-git-info": "10.1.1",
+      "htmlparser2": "12.0.0",
+      "iconv-lite": "0.7.3",
+      "ignore": "7.0.17",
+      "import-meta-resolve": "4.2.0",
+      "jiti": "2.7.0",
+      "json5": "2.2.3",
+      "jszip": "3.10.2",
+      "kysely": "0.29.9",
+      "linkedom": "0.18.15",
+      "minimatch": "10.2.6",
+      "node-edge-tts": "1.2.12",
+      "npm": "12.2.1",
+      "openai": "7.68.0",
+      "p-limit": "7.3.3",
+      "p-map": "7.1.1",
+      "parse5": "8.0.1",
+      "partial-json": "0.1.7",
+      "pg": "8.23.1",
+      "playwright-core": "1.64.1",
+      "proxy-from-env": "2.1.0",
+      "rastermill": "0.4.2",
+      "semver": "7.8.6",
+      "tslog": "5.5.0",
+      "typebox": "1.4.5",
+      "undici": "8.14.1",
+      "web-push": "3.6.7",
+      "web-tree-sitter": "0.27.2",
+      "ws": "8.23.0",
+      "yaml": "2.9.1",
+      "zod": "4.6.7",
+      "zod-to-json-schema": "3.25.2"
+    }
+  }
+]

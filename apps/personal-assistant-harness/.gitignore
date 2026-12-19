@@ -1,0 +1,6 @@
+*.sqlite*
+*.db*
+*.local.toml
+data/
+memory-vault/
+sessions.lock
