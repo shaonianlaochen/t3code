@@ -18,6 +18,7 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
+import { WorktreeScanIO } from "./WorkspaceFileSystem.ts";
 import * as Inspector from "./WorktreeInspector.ts";
 import { measureWorktreeSpace } from "./worktreeSpace.ts";
 
@@ -68,39 +69,113 @@ it.live(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live(
-  "distinguishes a failed, timed out, cancelled or cross-volume scan from an empty checkout",
-  () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const dir = yield* fs.makeTempDirectoryScoped();
-      const scan = (overrides: Partial<FileSystem.FileSystem>) =>
-        measureWorktreeSpace(dir, false).pipe(
-          Effect.provideService(FileSystem.FileSystem, { ...fs, ...overrides }),
-        );
-      expect(yield* scan({})).toMatchObject({ logical: 0, allocated: 0, shared: 0 });
-      yield* fs.writeFileString(dir + "/file", "data");
-      const unknown = { logical: null, allocated: null, shared: null };
-      expect(
-        yield* scan({ readDirectoryEntries: () => fs.readDirectoryEntries(dir + "/file") }),
-      ).toMatchObject({ ...unknown, incomplete: "inaccessible" });
-      expect(
-        yield* scan({
-          lstat: (name) =>
-            fs
-              .lstat(name)
-              .pipe(Effect.map((stat) => (name === dir ? stat : { ...stat, dev: stat.dev + 1n }))),
+it.live("distinguishes failed, changed and cross-volume scans from empty checkouts", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const io = yield* WorktreeScanIO;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const scan = (overrides: Partial<typeof io>) =>
+      measureWorktreeSpace(dir, false).pipe(
+        Effect.provideService(WorktreeScanIO, { ...io, ...overrides }),
+      );
+    expect(yield* scan({})).toMatchObject({ logical: 0, allocated: 0, shared: 0 });
+    yield* fs.writeFileString(dir + "/file", "data");
+    const unknown = { logical: null, allocated: null, shared: null };
+    expect(yield* scan({ realPath: () => io.realPath(dir + "/missing") })).toMatchObject({
+      ...unknown,
+      incomplete: "inaccessible",
+    });
+    const overrideStat = (patch: Partial<Awaited<ReturnType<typeof io.lstat>>>) =>
+      scan({
+        statEntry: (file, done) =>
+          io.statEntry(file, (stat) => done(stat && Object.assign(stat, patch))),
+      });
+    const stat = yield* Effect.promise(() => io.lstat(dir));
+    expect(yield* overrideStat({ dev: stat.dev + 1n })).toMatchObject({
+      ...unknown,
+      incomplete: "volume",
+    });
+    expect(yield* overrideStat({ ino: (1n << 64n) + 1n })).toMatchObject({
+      ...unknown,
+      incomplete: "changed",
+    });
+    expect(yield* overrideStat({ size: 1n << 53n })).toMatchObject({
+      logical: null,
+      shared: null,
+      incomplete: "limit",
+    });
+    expect(yield* overrideStat({ blocks: 1n << 44n })).toMatchObject({
+      allocated: null,
+      shared: null,
+      groups: { other: null },
+    });
+    yield* fs.makeDirectory(dir + "/nested/.git", { recursive: true });
+    yield* fs.writeFileString(dir + "/nested/other", "data");
+    expect(
+      yield* scan({
+        statEntry: (file, done) =>
+          io.statEntry(file, (entry) => {
+            if (entry?.isDirectory()) entry.size = 0n;
+            done(entry);
+          }),
+      }),
+    ).toMatchObject({ logical: 4, incomplete: "nested", shared: null });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("drains all four operations before cancellation, timeout or a failed batch returns", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const io = yield* WorktreeScanIO;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    for (let i = 0; i < 8; i++) yield* fs.writeFileString(dir + "/" + i, "d");
+    for (const mode of ["cancel", "timeout", "error"]) {
+      const ready = Promise.withResolvers<void>();
+      const finish: Array<() => void> = [];
+      let started = 0;
+      let pending = 0;
+      const scan = measureWorktreeSpace(dir, false).pipe(
+        Effect.provideService(WorktreeScanIO, {
+          ...io,
+          statEntry: (file, done) => {
+            const n = ++started;
+            pending++;
+            if (n === 4) ready.resolve();
+            const complete = () =>
+              io.statEntry(file, (stat) => {
+                pending--;
+                done(stat);
+              });
+            if (mode === "error" && n === 1) {
+              queueMicrotask(() => {
+                pending--;
+                done();
+              });
+            } else finish.push(complete);
+          },
         }),
-      ).toMatchObject({ ...unknown, incomplete: "volume" });
-      const blocked = scan({ readDirectoryEntries: () => Effect.never });
-      const timed = yield* Effect.forkChild(blocked);
-      yield* TestClock.adjust("31 seconds");
-      expect(yield* Fiber.join(timed)).toMatchObject({ ...unknown, incomplete: "timeout" });
-      const pending = yield* Effect.forkChild(blocked);
-      yield* TestClock.adjust("1 millis");
-      yield* Fiber.interrupt(pending);
-      expect(yield* Fiber.await(pending)).toMatchObject({ _tag: "Failure" });
-    }).pipe(Effect.provide(Layer.merge(NodeServices.layer, TestClock.layer()))),
+      );
+      const fiber = yield* Effect.forkChild(scan);
+      yield* Effect.promise(() => ready.promise);
+      if (mode === "timeout") yield* TestClock.adjust("31 seconds");
+      if (mode === "cancel") yield* Effect.forkChild(Fiber.interrupt(fiber));
+      yield* Effect.yieldNow;
+      const early = fiber.pollUnsafe();
+      for (const complete of finish) complete();
+      if (mode === "cancel") expect(yield* Fiber.await(fiber)).toMatchObject({ _tag: "Failure" });
+      else
+        expect(yield* Fiber.join(fiber)).toMatchObject({
+          incomplete: mode === "timeout" ? "timeout" : "inaccessible",
+          shared: null,
+        });
+      expect(early).toBeUndefined();
+      expect({ started, pending }).toEqual({ started: 4, pending: 0 });
+      expect(yield* measureWorktreeSpace(dir, false)).toMatchObject({
+        logical: 8,
+        incomplete: null,
+      });
+    }
+  }).pipe(Effect.provide(Layer.merge(NodeServices.layer, TestClock.layer()))),
 );
 
 const fixture = Layer.mergeAll(GitVcsDriver.layer, Sqlite.layerMemory).pipe(
