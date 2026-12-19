@@ -216,6 +216,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.gitResolvePullRequest]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsListRefs]: AuthOrchestrationReadScope,
+  [WS_METHODS.gitGraph]: AuthFilesystemReadScope,
   [WS_METHODS.worktreeInventory]: AuthFilesystemReadScope,
   [WS_METHODS.reviewGetBranchCommits]: AuthFilesystemReadScope,
   [WS_METHODS.reviewGetDiffPreview]: AuthFilesystemReadScope,
@@ -336,7 +337,7 @@ const requiredScopesForRpcCall = (
         : AuthOrchestrationReadScope,
     ];
   }
-  if (method === WS_METHODS.worktreeInventory) {
+  if (method === WS_METHODS.worktreeInventory || method === WS_METHODS.gitGraph) {
     return [AuthFilesystemReadScope, AuthOrchestrationReadScope];
   }
   if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);

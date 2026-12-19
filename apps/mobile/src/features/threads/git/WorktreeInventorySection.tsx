@@ -17,6 +17,7 @@ import { useEnvironmentQuery } from "../../../state/query";
 import { reviewEnvironment } from "../../../state/review";
 import { useEnvironmentScope } from "../../../state/session";
 import { useReturnToThread } from "../thread-inspector-navigation";
+import { GitGraphHistory } from "./GitGraphHistory";
 import { SheetActionButton } from "./gitSheetComponents";
 
 export function WorktreeInventorySection({
@@ -32,6 +33,7 @@ export function WorktreeInventorySection({
   const [choice, setChoice] = useState<string | null>(null);
   const repository = choice ?? repositories[0];
   const input = repository ? { projectId, repository } : { projectId };
+  const [graph, setGraph] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
   const [measure, setMeasure] = useState<WorktreeInventoryInput["measure"]>();
   const [selected, setSelected] = useState<string | null>(null);
@@ -54,6 +56,26 @@ export function WorktreeInventorySection({
   const tree = data?.trees.find((t) => t.path === selected);
   const space = measured?.space;
   const show = (value: number | null) => (value === null ? gt("Unknown") : formatBytes(value));
+  if (
+    visible &&
+    config?.environment.capabilities.gitGraph &&
+    graph !== null &&
+    data &&
+    !result.error
+  )
+    return (
+      <GitGraphHistory
+        environmentId={environmentId}
+        input={graph && tree ? { ...input, focus: graph, checkout: tree.path } : input}
+        trees={data.trees}
+        onTree={(path) => {
+          setGraph(null);
+          setSelected(path || null);
+          setMeasure(undefined);
+          result.refresh();
+        }}
+      />
+    );
   return (
     <>
       <SheetActionButton
@@ -65,6 +87,13 @@ export function WorktreeInventorySection({
           setSelected(null);
         }}
       />
+      {visible && config?.environment.capabilities.gitGraph && data && !result.error && (
+        <SheetActionButton
+          icon="square.split.2x1"
+          label={tree ? gt("Show in graph") : gt("Git graph")}
+          onPress={() => setGraph(tree?.accessible && !/^0+$/.test(tree.head) ? tree.head : "")}
+        />
+      )}
       {visible && repositories.length > 1 && (
         <ListSection title={gt("Repository")}>
           {repositories.map((root, index) => (

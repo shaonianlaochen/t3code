@@ -1,5 +1,7 @@
 import {
   ThreadId,
+  type GitGraphInput,
+  type GitGraphPage,
   VcsRepositoryDetectionError,
   type ReviewDiffPreviewError,
   type WorktreeInventory,
@@ -9,6 +11,7 @@ import {
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,6 +27,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isFilesystemRoot } from "../worktreesDirectory.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
+import { readGitGraph } from "./gitGraph.ts";
 import { measureWorktreeSpace } from "./worktreeSpace.ts";
 
 export function parseInventory(stdout: string) {
@@ -50,6 +54,7 @@ export function parseInventory(stdout: string) {
 export class WorktreeInspector extends Context.Service<
   WorktreeInspector,
   {
+    readonly graph: (input: GitGraphInput) => Effect.Effect<GitGraphPage, ReviewDiffPreviewError>;
     readonly inspect: (
       input: WorktreeInventoryInput,
       canReadTerminals: boolean,
@@ -58,6 +63,7 @@ export class WorktreeInspector extends Context.Service<
 >()("t3/workspace/WorktreeInspector") {}
 
 const make = Effect.gen(function* () {
+  const digest = yield* Digest.Digest;
   const folders = yield* TaskFolderStore.TaskFolderStore;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitVcsDriver.GitVcsDriver;
@@ -123,24 +129,42 @@ const make = Effect.gen(function* () {
     LIMIT 2001
   `.pipe(NodeSqliteClient.readOnly, Effect.mapError(unavailable));
 
+  const resolve = Effect.fn("WorktreeInspector.resolve")(function* (input: WorktreeInventoryInput) {
+    const project = Option.getOrNull(
+      yield* projects.getShell(input.projectId).pipe(Effect.mapError(unavailable)),
+    );
+    if (!project) return yield* unavailable();
+    const cwd = input.repository ?? project.workspaceRoot;
+    if (
+      cwd !== project.workspaceRoot &&
+      !project.trackedFolders?.some((folder) => folder.path === cwd)
+    )
+      return yield* unavailable();
+    if (!path.isAbsolute(cwd) || isNetworkPath(cwd)) return yield* unavailable();
+    const root = yield* fs.realPath(cwd).pipe(Effect.mapError(unavailable));
+    if (isFilesystemRoot(root, path)) return yield* unavailable();
+    const registrations = parseInventory(
+      yield* run(root, ["worktree", "list", "--porcelain", "-z"]),
+    );
+    return { project, cwd, root, registrations };
+  });
+  const verifyCheckout = Effect.fnUntraced(function* (root: string, checkoutPath: string) {
+    const identity = (dir: string) =>
+      run(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).pipe(
+        Effect.map((value) => value.replace(/\n$/, "")),
+      );
+    const common = yield* identity(root);
+    const checkout = (yield* run(checkoutPath, ["rev-parse", "--show-toplevel"])).replace(
+      /\n$/,
+      "",
+    );
+    if (!same(checkoutPath, checkout) || !same(yield* identity(checkoutPath), common))
+      return yield* unavailable();
+    return common;
+  });
   const inspect: WorktreeInspector["Service"]["inspect"] = Effect.fn("WorktreeInspector.inspect")(
     function* (input, canReadTerminals) {
-      const project = Option.getOrNull(
-        yield* projects.getShell(input.projectId).pipe(Effect.mapError(unavailable)),
-      );
-      if (!project) return yield* unavailable();
-      const cwd = input.repository ?? project.workspaceRoot;
-      if (
-        cwd !== project.workspaceRoot &&
-        !project.trackedFolders?.some((folder) => folder.path === cwd)
-      )
-        return yield* unavailable();
-      if (!path.isAbsolute(cwd) || isNetworkPath(cwd)) return yield* unavailable();
-      const root = yield* fs.realPath(cwd).pipe(Effect.mapError(unavailable));
-      if (isFilesystemRoot(root, path)) return yield* unavailable();
-      const registrations = parseInventory(
-        yield* run(root, ["worktree", "list", "--porcelain", "-z"]),
-      );
+      const { project, cwd, root, registrations } = yield* resolve(input);
       const bindings = yield* readBindings(project.id);
       const external = yield* externalRoots(project.id);
       const protectedPaths = new Set(external.flatMap(({ root }) => (root ? [root] : [])));
@@ -202,17 +226,7 @@ const make = Effect.gen(function* () {
       const disk = yield* readDisk(tree?.path ?? root);
       let space: WorktreeSpace | null = null;
       if (tree && target) {
-        const identity = (dir: string) =>
-          run(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).pipe(
-            Effect.map((value) => value.replace(/\n$/, "")),
-          );
-        const common = yield* identity(root);
-        const checkout = (yield* run(tree.path, ["rev-parse", "--show-toplevel"])).replace(
-          /\n$/,
-          "",
-        );
-        if (!same(tree.path, checkout) || !same(yield* identity(tree.path), common))
-          return yield* unavailable();
+        const common = yield* verifyCheckout(root, tree.path);
         const directory = target.common ? path.join(tree.path, ".git", "objects") : tree.path;
         if (target.common && !same(common, path.dirname(directory))) return yield* unavailable();
         const real = yield* fs.realPath(directory).pipe(Effect.mapError(unavailable));
@@ -261,6 +275,23 @@ const make = Effect.gen(function* () {
     },
   );
   return WorktreeInspector.of({
+    graph: Effect.fn("WorktreeInspector.graph")(function* (input: GitGraphInput) {
+      const { root, registrations } = yield* resolve(input);
+      const checkout = input.checkout;
+      if (checkout !== undefined) {
+        if (
+          !registrations.some((t) => t.path === checkout && !t.prunable) ||
+          !path.isAbsolute(checkout) ||
+          isNetworkPath(checkout) ||
+          isFilesystemRoot(checkout, path)
+        )
+          return yield* unavailable();
+        if (!same(yield* fs.realPath(checkout).pipe(Effect.mapError(unavailable)), checkout))
+          return yield* unavailable();
+        yield* verifyCheckout(root, checkout);
+      }
+      return yield* readGitGraph(git, digest, checkout ?? root, registrations, input);
+    }),
     inspect: Effect.fn("WorktreeInspector.query")(
       (input: WorktreeInventoryInput, terminalsAllowed: boolean) =>
         input.measure

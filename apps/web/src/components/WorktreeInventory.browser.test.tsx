@@ -3,6 +3,8 @@ import {
   EnvironmentId,
   ProjectId,
   ThreadId,
+  type GitGraphInput,
+  type GitGraphPage,
   type WorktreeInventoryInput,
   type WorktreeInventory,
 } from "@t3tools/contracts";
@@ -10,14 +12,23 @@ import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../test/render";
 import "../index.css";
 
-const state = vi.hoisted(() => ({ requests: [] as WorktreeInventoryInput[], allowed: true }));
+const state = vi.hoisted(() => ({
+  graph: [] as GitGraphInput[],
+  requests: [] as WorktreeInventoryInput[],
+  allowed: true,
+}));
 vi.mock("../state/session", () => ({ useEnvironmentScope: () => state.allowed }));
 vi.mock("../state/entities", () => ({
   useServerConfigs: () =>
-    new Map([["local", { environment: { capabilities: { worktreeInventory: true } } }]]),
+    new Map([
+      ["offline", { environment: { capabilities: { worktreeInventory: true, gitGraph: true } } }],
+      ["local", { environment: { capabilities: { worktreeInventory: true, gitGraph: true } } }],
+    ]),
 }));
 vi.mock("../state/review", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
+  const disconnected = Atom.make(AsyncResult.failure(Cause.fail(new Error("offline"))));
   const inventory: WorktreeInventory = {
     volume: { capacity: 16 * 1024 ** 3, available: 5 * 1024 ** 3, freeFiles: 2500 },
     trees: [
@@ -72,8 +83,68 @@ vi.mock("../state/review", async () => {
       space: { logical: 10240, allocated: 8192, shared: 4096, cache: null, incomplete: null },
     }),
   );
+  const graph: GitGraphPage = {
+    snapshot: "test",
+    measuredAt: inventory.measuredAt,
+    head: "a".repeat(40),
+    branch: "refs/heads/main",
+    remoteMain: null,
+    shallow: false,
+    refs: [{ name: "refs/heads/main", hash: "a".repeat(40) }],
+    commits: Array.from({ length: 100 }, (_, i) => ({
+      hash: i === 0 ? "a".repeat(40) : String(i).padStart(40, "0"),
+      time: 1700000000,
+      subject: "Change " + i,
+      parents: [String(i + 1).padStart(40, "0")],
+      shortened: false,
+    })),
+    next: 100,
+    nextRef: 1,
+    detail: null,
+  };
+  const more = Atom.make(
+    AsyncResult.success({
+      ...graph,
+      commits: [],
+      refs: [{ name: "refs/heads/feature", hash: "b".repeat(40) }],
+      nextRef: null,
+    }),
+  );
+  const focused = Atom.make(
+    AsyncResult.success({
+      ...graph,
+      refs: [...graph.refs, { name: "refs/heads/feature", hash: "b".repeat(40) }],
+      commits: [
+        { ...graph.commits[0]!, hash: "b".repeat(40), subject: "Unmerged", parents: [graph.head!] },
+        ...graph.commits,
+      ],
+      nextRef: null,
+    }),
+  );
+  const history = Atom.make(AsyncResult.success(graph));
+  const older = Atom.make(
+    AsyncResult.success({
+      ...graph,
+      commits: [{ ...graph.commits[0]!, hash: String(100).padStart(40, "0"), parents: [] }],
+      next: null,
+    }),
+  );
+  const patch = Atom.make(
+    AsyncResult.success({
+      ...graph,
+      detail: { ahead: null, behind: null, base: null, patch: "+added", truncated: false },
+    }),
+  );
   return {
     reviewEnvironment: {
+      graph: ({ input, environmentId }: { input: GitGraphInput; environmentId: string }) => {
+        if (environmentId === "offline") return disconnected;
+        state.graph.push(input);
+        if (input.detail) return patch;
+        if (input.refOffset) return more;
+        if (input.focus === "refs/heads/feature") return focused;
+        return input.offset ? older : history;
+      },
       worktrees: ({ input }: { input: WorktreeInventoryInput }) => {
         state.requests.push(input);
         return input.measure ? measured : listed;
@@ -131,4 +202,75 @@ it("does not start a query without read permissions", async () => {
   await using screen = await render(<WorktreeInventoryButton project={project} />);
   expect(screen.container.querySelector("button")).toBeNull();
   expect(state.requests).toEqual([]);
+});
+
+it("links the graph to the checkout and task while paging only visible history", async () => {
+  state.allowed = true;
+  state.graph = [];
+  await using screen = await render(<WorktreeInventoryButton project={project} />);
+  await screen.getByRole("button", { name: "Inspect worktrees" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Git graph" }).click();
+  await expect.element(dialog.getByText("+added")).toBeVisible();
+  await expect
+    .element(dialog.getByRole("link", { name: "Review storage" }))
+    .toHaveAttribute("href", "/local/task");
+  await expect.element(dialog.getByRole("option", { name: /Change 0/ })).toBeVisible();
+  expect(dialog.getByRole("option").all().length).toBeLessThan(100);
+  await dialog.getByRole("button", { name: "Load older commits" }).click();
+  expect(state.graph.some((r) => r.snapshot === "test" && r.offset === 100)).toBe(true);
+  await dialog.getByRole("button", { name: "main", exact: true }).click();
+  await dialog.getByRole("button", { name: "Show in graph" }).click();
+  await expect.element(dialog.getByText("+added")).toBeVisible();
+  expect(state.graph.some((r) => r.checkout === "/repo" && r.focus === "a".repeat(40))).toBe(true);
+});
+
+it("compares the focused tip instead of HEAD and keeps a picked commit across baseline changes", async () => {
+  state.allowed = true;
+  state.graph = [];
+  await using screen = await render(<WorktreeInventoryButton project={project} />);
+  await screen.getByRole("button", { name: "Inspect worktrees" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Git graph" }).click();
+  await dialog.getByRole("button", { name: "Load more branches and tags" }).click();
+  await dialog.getByRole("combobox", { name: "History" }).click();
+  await page.getByRole("option", { name: "Local · feature" }).click();
+  await expect.element(dialog.getByRole("heading", { name: "Unmerged" })).toBeVisible();
+  await dialog.getByRole("combobox", { name: "Compare with" }).click();
+  await page.getByRole("option", { name: "Local · main" }).click();
+  await expect.element(dialog.getByText("Since common ancestor")).toBeVisible();
+  expect(state.graph.findLast((r) => r.detail)?.detail).toMatchObject({
+    hash: "b".repeat(40),
+    kind: "range",
+  });
+  await dialog.getByRole("option", { name: /Change 0/ }).click();
+  await dialog.getByRole("combobox", { name: "Compare with" }).click();
+  await page.getByRole("option", { name: "Local · feature" }).click();
+  await expect.element(dialog.getByRole("heading", { name: "Change 0" })).toBeVisible();
+  expect(state.graph.findLast((r) => r.detail)?.detail).toMatchObject({
+    hash: "a".repeat(40),
+    kind: "commit",
+  });
+});
+
+it("drops local history when the next environment cannot connect", async () => {
+  state.allowed = true;
+  await using screen = await render(<WorktreeInventoryButton project={project} />);
+  await screen.getByRole("button", { name: "Inspect worktrees" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Git graph" }).click();
+  await expect.element(dialog.getByText("+added")).toBeVisible();
+  await dialog.getByRole("button", { name: "Load older commits" }).click();
+  await screen.rerender(
+    <WorktreeInventoryButton
+      project={{ ...project, environmentId: EnvironmentId.make("offline") }}
+    />,
+  );
+  await expect
+    .element(dialog.getByRole("alert"))
+    .toHaveTextContent("History changed, unavailable or too large. Refresh the graph.");
+  await expect.element(dialog.getByText("+added")).not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("listbox")).not.toBeInTheDocument();
+  await screen.rerender(<WorktreeInventoryButton project={project} />);
+  await expect.element(dialog.getByText("+added")).toBeVisible();
 });

@@ -15,7 +15,7 @@ import {
   GitBranchIcon,
   RefreshCwIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { formatBytes } from "../lib/formatBytes";
 import { useServerConfigs } from "../state/entities";
@@ -33,6 +33,8 @@ import {
   DialogTrigger,
 } from "./ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
+
+const GitGraph = lazy(async () => ({ default: (await import("./gitGraph/GitGraph")).GitGraph }));
 
 type Tree = Inventory["trees"][number];
 type Project = Pick<
@@ -155,10 +157,14 @@ function SpaceDetails({
 function InventoryList({
   target,
   currentPath,
+  graph,
+  onGraph,
   onOpen,
 }: {
   target: Target;
   currentPath: string;
+  graph: string | null;
+  onGraph: ((focus: string | null) => void) | null;
   onOpen: () => void;
 }) {
   const gt = useGT();
@@ -181,9 +187,50 @@ function InventoryList({
   const measured = measure && !details.error && !details.isPending ? details.data : null;
   const data = measured ?? list;
   const volume = data?.volume;
+  const checkout = data?.trees.find((t) => t.path === (graph || currentPath) && t.accessible);
+  if (graph !== null && onGraph && data && !error)
+    return (
+      <Suspense fallback={<p>{gt("Loading…")}</p>}>
+        <GitGraph
+          target={{
+            ...target,
+            input: {
+              projectId: target.input.projectId,
+              ...(target.input.repository ? { repository: target.input.repository } : {}),
+              ...(checkout ? { checkout: checkout.path } : {}),
+              ...(graph && checkout ? { focus: checkout.head } : {}),
+            },
+          }}
+          onRefresh={refresh}
+          trees={data.trees}
+          currentPath={currentPath}
+          onOpen={onOpen}
+          onTree={(path) => {
+            onGraph(null);
+            setMeasure(undefined);
+            setExpanded(path);
+            refresh();
+          }}
+        />
+      </Suspense>
+    );
   return (
     <div className="space-y-3 text-sm">
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        {onGraph && data && !error && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setMeasure(undefined);
+              onGraph("");
+              refresh();
+            }}
+          >
+            <GitBranchIcon />
+            {gt("Git graph")}
+          </Button>
+        )}
         <span role="status">
           {measured ? gt("Selected volume") : gt("Repository volume")} ·{" "}
           {isPending
@@ -310,6 +357,20 @@ function InventoryList({
                         </ul>
                       )}
                       {tree.protected && <p>{gt("Protected by another or unknown binding.")}</p>}
+                      {onGraph && tree.accessible && tree.head && !/^0+$/.test(tree.head) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setMeasure(undefined);
+                            onGraph(tree.path);
+                            refresh();
+                          }}
+                        >
+                          <GitBranchIcon />
+                          {gt("Show in graph")}
+                        </Button>
+                      )}
                       <SpaceDetails
                         tree={tree}
                         query={details}
@@ -344,6 +405,7 @@ export function WorktreeInventoryButton({
   compact?: boolean;
 }) {
   const gt = useGT();
+  const [graph, setGraph] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
   const roots = [
@@ -352,14 +414,20 @@ export function WorktreeInventoryButton({
   ];
   const repository = choice && roots.includes(choice) ? choice : project.workspaceRoot;
   const environmentId = project.environmentId;
-  const supported =
-    useServerConfigs().get(environmentId)?.environment.capabilities.worktreeInventory;
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
+  const supported = capabilities?.worktreeInventory;
   const canRead = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const canList = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   if (!supported || !canRead || !canList) return null;
   const label = gt("Inspect worktrees");
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        setOpen(value);
+        if (value) setGraph(null);
+      }}
+    >
       <DialogTrigger
         render={
           <Button
@@ -372,13 +440,26 @@ export function WorktreeInventoryButton({
         <FolderGit2Icon />
         {!compact && label}
       </DialogTrigger>
-      <DialogPopup>
+      <DialogPopup
+        variant={graph !== null ? "solid" : "default"}
+        className={graph !== null ? "max-w-5xl" : undefined}
+      >
         <DialogHeader>
-          <DialogTitle>{gt("Worktrees · {project}", { project: project.title })}</DialogTitle>
+          <DialogTitle>
+            {graph !== null
+              ? gt("Git graph · {project}", { project: project.title })
+              : gt("Worktrees · {project}", { project: project.title })}
+          </DialogTitle>
         </DialogHeader>
         <DialogPanel>
           {roots.length > 1 && (
-            <Select value={repository} onValueChange={setChoice}>
+            <Select
+              value={repository}
+              onValueChange={(value) => {
+                setChoice(value);
+                if (graph !== null) setGraph("");
+              }}
+            >
               <SelectTrigger aria-label={gt("Repository")}>
                 <SelectValue />
               </SelectTrigger>
@@ -396,6 +477,8 @@ export function WorktreeInventoryButton({
               key={JSON.stringify([environmentId, project.id, repository])}
               target={{ environmentId, input: { projectId: project.id, repository } }}
               currentPath={currentPath ?? repository}
+              graph={graph}
+              onGraph={capabilities?.gitGraph ? setGraph : null}
               onOpen={() => setOpen(false)}
             />
           )}

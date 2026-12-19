@@ -3529,6 +3529,7 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.vcsInit]: (input) =>
           vcsProvisioning.initRepository(input).pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
+        [WS_METHODS.gitGraph]: (input) => inspector.graph(input),
         [WS_METHODS.worktreeInventory]: (input) =>
           inspector.inspect(input, currentSession.scopes.includes(AuthTerminalReadScope)),
         [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),

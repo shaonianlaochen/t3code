@@ -176,6 +176,7 @@ import {
   VcsRefreshStatusResult,
   VcsStatusStreamEvent,
 } from "./git.ts";
+import { GitGraphInput, GitGraphPage } from "./gitGraph.ts";
 import { WorktreeInventory, WorktreeInventoryInput } from "./worktreeInventory.ts";
 import {
   ReviewBranchCommitsInput,
@@ -559,6 +560,7 @@ export const WS_METHODS = {
   gitResolvePullRequest: "git.resolvePullRequest",
   gitPreparePullRequestThread: "git.preparePullRequestThread",
 
+  gitGraph: "vcs.gitGraph",
   worktreeInventory: "vcs.worktreeInventory",
   reviewGetBranchCommits: "review.getBranchCommits",
   reviewGetDiffPreview: "review.getDiffPreview",
@@ -1959,6 +1961,12 @@ const WsVcsInitRpc = Rpc.make(WS_METHODS.vcsInit, {
   error: Schema.Union([VcsError, EnvironmentAuthorizationError]),
 });
 
+const WsGitGraphRpc = Rpc.make(WS_METHODS.gitGraph, {
+  payload: GitGraphInput,
+  success: GitGraphPage,
+  error: Schema.Union([ReviewDiffPreviewError, EnvironmentAuthorizationError]),
+});
+
 const WsWorktreeInventoryRpc = Rpc.make(WS_METHODS.worktreeInventory, {
   payload: WorktreeInventoryInput,
   success: WorktreeInventory,
@@ -2723,6 +2731,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsCreateRefRpc,
   WsVcsSwitchRefRpc,
   WsVcsInitRpc,
+  WsGitGraphRpc,
   WsWorktreeInventoryRpc,
   WsReviewGetBranchCommitsRpc,
   WsReviewGetDiffPreviewRpc,
