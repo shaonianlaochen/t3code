@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { WorktreeScanIO } from "./WorkspaceFileSystem.ts";
+import { WorktreeDirectories } from "./worktreeDirectories.ts";
 import { WorktreeLinks } from "./worktreeLinks.ts";
 
 // Path conventions describe usage only. They never establish ownership or recoverability.
@@ -25,7 +26,6 @@ function storageGroup(relative: string) {
 }
 
 const PAGE_SIZE = 128;
-const SMALL_DIRECTORY_BYTES = 64n * 1024n;
 const MAX_CACHE_PATH_BYTES = 256 * 1024;
 
 export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* (
@@ -54,9 +54,7 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
     linked: 0,
     other: 0,
   };
-  const directories: Array<{ directory: string; size: bigint }> = [
-    { directory: root, size: initial.size },
-  ];
+  const directories = new WorktreeDirectories();
   const prefix = root.endsWith(path.sep) ? root : root + path.sep;
   const inspectEntry = (file: string, stat: Awaited<ReturnType<typeof io.lstat>>) => {
     if (stat.isSymbolicLink()) return;
@@ -65,7 +63,7 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
       return;
     }
     if (stat.isDirectory()) {
-      directories.push({ directory: file, size: stat.size });
+      directories.push(file, stat.size);
       return;
     }
     if (!stat.isFile()) return;
@@ -144,8 +142,11 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
     });
 
   const walkDirectories = async (signal: AbortSignal) => {
-    while (directories.length && !signal.aborted) {
-      const { directory, size } = directories.pop()!;
+    directories.push(root, initial.size);
+    while (!signal.aborted) {
+      const next = directories.pop();
+      if (!next) return;
+      const { directory, small } = next;
       if ((await io.realPath(directory)) !== directory) {
         incomplete = "changed";
         continue;
@@ -155,7 +156,7 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
       const parent = directory === root ? prefix : directory + path.sep;
       const files: string[] = [];
       // Size is only a hint for enumeration. Opening a stream per tiny directory is costly.
-      if (size > 0n && size <= SMALL_DIRECTORY_BYTES) {
+      if (small) {
         const names = await io.names(directory);
         if (signal.aborted) return;
         if (directory !== root && names.includes(".git")) {
@@ -212,7 +213,12 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
     return Effect.promise(() => drained);
   });
   const result = yield* walk.pipe(
-    Effect.ensuring(Effect.sync(() => links?.dispose())),
+    Effect.ensuring(
+      Effect.sync(() => {
+        directories.dispose();
+        links?.dispose();
+      }),
+    ),
     Effect.timeoutOption("30 seconds"),
     Effect.option,
   );
