@@ -1,7 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
@@ -10,11 +11,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerConfig from "../config.ts";
+import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
+import { WorktreeScanIO } from "./WorkspaceFileSystem.ts";
 import * as Inspector from "./WorktreeInspector.ts";
 import { measureWorktreeSpace } from "./worktreeSpace.ts";
 
@@ -65,39 +69,113 @@ it.live(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live(
-  "distinguishes a failed, timed out, cancelled or cross-volume scan from an empty checkout",
-  () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const dir = yield* fs.makeTempDirectoryScoped();
-      const scan = (overrides: Partial<FileSystem.FileSystem>) =>
-        measureWorktreeSpace(dir, false).pipe(
-          Effect.provideService(FileSystem.FileSystem, { ...fs, ...overrides }),
-        );
-      expect(yield* scan({})).toMatchObject({ logical: 0, allocated: 0, shared: 0 });
-      yield* fs.writeFileString(dir + "/file", "data");
-      const unknown = { logical: null, allocated: null, shared: null };
-      expect(
-        yield* scan({ readDirectoryEntries: () => fs.readDirectoryEntries(dir + "/file") }),
-      ).toMatchObject({ ...unknown, incomplete: "inaccessible" });
-      expect(
-        yield* scan({
-          lstat: (name) =>
-            fs
-              .lstat(name)
-              .pipe(Effect.map((stat) => (name === dir ? stat : { ...stat, dev: stat.dev + 1n }))),
+it.live("distinguishes failed, changed and cross-volume scans from empty checkouts", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const io = yield* WorktreeScanIO;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const scan = (overrides: Partial<typeof io>) =>
+      measureWorktreeSpace(dir, false).pipe(
+        Effect.provideService(WorktreeScanIO, { ...io, ...overrides }),
+      );
+    expect(yield* scan({})).toMatchObject({ logical: 0, allocated: 0, shared: 0 });
+    yield* fs.writeFileString(dir + "/file", "data");
+    const unknown = { logical: null, allocated: null, shared: null };
+    expect(yield* scan({ realPath: () => io.realPath(dir + "/missing") })).toMatchObject({
+      ...unknown,
+      incomplete: "inaccessible",
+    });
+    const overrideStat = (patch: Partial<Awaited<ReturnType<typeof io.lstat>>>) =>
+      scan({
+        statEntry: (file, done) =>
+          io.statEntry(file, (stat) => done(stat && Object.assign(stat, patch))),
+      });
+    const stat = yield* Effect.promise(() => io.lstat(dir));
+    expect(yield* overrideStat({ dev: stat.dev + 1n })).toMatchObject({
+      ...unknown,
+      incomplete: "volume",
+    });
+    expect(yield* overrideStat({ ino: (1n << 64n) + 1n })).toMatchObject({
+      ...unknown,
+      incomplete: "changed",
+    });
+    expect(yield* overrideStat({ size: 1n << 53n })).toMatchObject({
+      logical: null,
+      shared: null,
+      incomplete: "limit",
+    });
+    expect(yield* overrideStat({ blocks: 1n << 44n })).toMatchObject({
+      allocated: null,
+      shared: null,
+      groups: { other: null },
+    });
+    yield* fs.makeDirectory(dir + "/nested/.git", { recursive: true });
+    yield* fs.writeFileString(dir + "/nested/other", "data");
+    expect(
+      yield* scan({
+        statEntry: (file, done) =>
+          io.statEntry(file, (entry) => {
+            if (entry?.isDirectory()) entry.size = 0n;
+            done(entry);
+          }),
+      }),
+    ).toMatchObject({ logical: 4, incomplete: "nested", shared: null });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live("drains all four operations before cancellation, timeout or a failed batch returns", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const io = yield* WorktreeScanIO;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    for (let i = 0; i < 8; i++) yield* fs.writeFileString(dir + "/" + i, "d");
+    for (const mode of ["cancel", "timeout", "error"]) {
+      const ready = Promise.withResolvers<void>();
+      const finish: Array<() => void> = [];
+      let started = 0;
+      let pending = 0;
+      const scan = measureWorktreeSpace(dir, false).pipe(
+        Effect.provideService(WorktreeScanIO, {
+          ...io,
+          statEntry: (file, done) => {
+            const n = ++started;
+            pending++;
+            if (n === 4) ready.resolve();
+            const complete = () =>
+              io.statEntry(file, (stat) => {
+                pending--;
+                done(stat);
+              });
+            if (mode === "error" && n === 1) {
+              queueMicrotask(() => {
+                pending--;
+                done();
+              });
+            } else finish.push(complete);
+          },
         }),
-      ).toMatchObject({ ...unknown, incomplete: "volume" });
-      const blocked = scan({ readDirectoryEntries: () => Effect.never });
-      const timed = yield* Effect.forkChild(blocked);
-      yield* TestClock.adjust("31 seconds");
-      expect(yield* Fiber.join(timed)).toMatchObject({ ...unknown, incomplete: "timeout" });
-      const pending = yield* Effect.forkChild(blocked);
-      yield* TestClock.adjust("1 millis");
-      yield* Fiber.interrupt(pending);
-      expect(yield* Fiber.await(pending)).toMatchObject({ _tag: "Failure" });
-    }).pipe(Effect.provide(Layer.merge(NodeServices.layer, TestClock.layer()))),
+      );
+      const fiber = yield* Effect.forkChild(scan);
+      yield* Effect.promise(() => ready.promise);
+      if (mode === "timeout") yield* TestClock.adjust("31 seconds");
+      if (mode === "cancel") yield* Effect.forkChild(Fiber.interrupt(fiber));
+      yield* Effect.yieldNow;
+      const early = fiber.pollUnsafe();
+      for (const complete of finish) complete();
+      if (mode === "cancel") expect(yield* Fiber.await(fiber)).toMatchObject({ _tag: "Failure" });
+      else
+        expect(yield* Fiber.join(fiber)).toMatchObject({
+          incomplete: mode === "timeout" ? "timeout" : "inaccessible",
+          shared: null,
+        });
+      expect(early).toBeUndefined();
+      expect({ started, pending }).toEqual({ started: 4, pending: 0 });
+      expect(yield* measureWorktreeSpace(dir, false)).toMatchObject({
+        logical: 8,
+        incomplete: null,
+      });
+    }
+  }).pipe(Effect.provide(Layer.merge(NodeServices.layer, TestClock.layer()))),
 );
 
 const fixture = Layer.mergeAll(GitVcsDriver.layer, Sqlite.layerMemory).pipe(
@@ -198,9 +276,15 @@ it.live(
     }).pipe(Effect.provide(fixture)),
 );
 
-const inspector = Effect.fnUntraced(function* (dir: string, root: string, projectId: ProjectId) {
+const inspector = Effect.fnUntraced(function* (
+  dir: string,
+  root: string,
+  projectId: ProjectId,
+  getThreadShell: ProjectionStoreV2["Service"]["getThreadShell"] = () => Effect.succeed(null),
+) {
   const layer = Inspector.layer.pipe(
     Layer.provide(TaskFolderStore.layer),
+    Layer.provide(Layer.mock(ProjectionStoreV2)({ getThreadShell })),
     Layer.provide(
       Layer.mock(TerminalManager.TerminalManager)({ listMetadata: Effect.succeed([]) }),
     ),
@@ -489,5 +573,161 @@ it.live("continues through large reference sets and subjects, preserving gitlink
     expect(
       yield* service.graph({ ...input, snapshot: page.snapshot, refOffset: 500 }).pipe(Effect.flip),
     ).toMatchObject({ _tag: "VcsRepositoryDetectionError" });
+  }).pipe(Effect.provide(fixture)),
+);
+
+it.live(
+  "previews one tree without invoking filters, refreshing the index or trusting hidden changes",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const root = dir + "/repo";
+      yield* fs.makeDirectory(root);
+      const run = (...args: string[]) =>
+        git
+          .execute({
+            operation: "storage.fixture",
+            cwd: root,
+            args: ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args],
+          })
+          .pipe(Effect.map((r) => r.stdout));
+      yield* run("init", "-b", "main");
+      yield* fs.writeFileString(root + "/app.ts", "source");
+      yield* fs.writeFileString(root + "/.gitignore", "node_modules/\n");
+      yield* run("add", ".");
+      yield* run("commit", "-m", "first");
+      const head = (yield* run("rev-parse", "HEAD")).trim();
+      yield* run("update-ref", "refs/remotes/origin/main", head);
+      yield* run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+      const projectId = ProjectId.make("storage");
+      const service = yield* inspector(dir, root, projectId);
+      const preview = () =>
+        service
+          .inspect(
+            {
+              projectId,
+              repository: root,
+              measure: { path: root, head, common: false, preview: true },
+            },
+            true,
+          )
+          .pipe(Effect.map((r) => r.space?.preview));
+      const refs = yield* run("show-ref");
+      expect(yield* preview()).toMatchObject({
+        localChanges: false,
+        ignored: false,
+        included: true,
+        baseline: "origin/main",
+        lastActivity: null,
+        idle: null,
+      });
+      for (const file of [
+        "node_modules/a.js",
+        "node_modules/.vite/deps/test.js",
+        "dist/index.js",
+        "backup/state.zip",
+        "profile/data",
+      ]) {
+        yield* fs.makeDirectory(root + "/" + file.slice(0, file.lastIndexOf("/")), {
+          recursive: true,
+        });
+        yield* fs.writeFileString(root + "/" + file, "data");
+      }
+      yield* fs.link(root + "/node_modules/a.js", dir + "/linked");
+      yield* fs.link(root + "/node_modules/a.js", root + "/dist/alias");
+      const info = yield* preview();
+      expect(info).toMatchObject({ localChanges: true, ignored: true });
+      const link = yield* fs.stat(dir + "/linked");
+      const blocks = Number(Option.getOrThrow(link.blocks)) * 512;
+      expect(info?.groups.linked).toBe(blocks);
+      expect(info?.groups.dependencies).toBe(0);
+      expect(info?.groups.archives).toBeGreaterThan(0);
+      expect(info?.groups.cache).toBeGreaterThan(0);
+      expect(info?.groups.build).toBeGreaterThan(0);
+      for (const flag of ["assume-unchanged", "skip-worktree"]) {
+        yield* run("update-index", "--" + flag, "app.ts");
+        yield* fs.writeFileString(root + "/app.ts", "edited");
+        expect((yield* preview())?.localChanges).toBeNull();
+        yield* run("update-index", "--no-" + flag, "app.ts");
+      }
+      yield* run("config", "filter.test.clean", "echo called > filter-called; cat");
+      yield* fs.writeFileString(root + "/.gitattributes", "*.ts filter=test\n");
+      const index = yield* fs.readFile(root + "/.git/index");
+      expect((yield* preview())?.localChanges).toBeNull();
+      yield* run("config", "filter.unspecified.clean", "echo called > filter-called; cat");
+      yield* fs.writeFileString(root + "/.gitattributes", "*.ts filter=unspecified\n");
+      expect((yield* preview())?.localChanges).toBeNull();
+      expect(yield* fs.exists(root + "/filter-called")).toBe(false);
+      expect(yield* fs.readFile(root + "/.git/index")).toEqual(index);
+      expect(yield* run("show-ref")).toBe(refs);
+      expect(yield* fs.readFileString(root + "/app.ts")).toBe("edited");
+      expect(yield* fs.readFileString(root + "/backup/state.zip")).toBe("data");
+    }).pipe(Effect.provide(fixture)),
+);
+
+it.live("rechecks the selected task after scanning and protects changed or reassigned work", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const sql = yield* SqlClient.SqlClient;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const dir = yield* fs.makeTempDirectoryScoped();
+    const root = dir + "/project";
+    yield* fs.makeDirectory(root);
+    yield* git.execute({ cwd: root, operation: "storage.fixture", args: ["init", "-b", "main"] });
+    const projectId = ProjectId.make("project");
+    const id = ThreadId.make("one");
+    const time = "2026-01-01T00:00:00.000Z";
+    yield* sql`INSERT INTO orchestration_v2_projection_threads (thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+      VALUES (${id},${projectId},'one','codex','full-access','default',${time},${time},${JSON.stringify({ worktreePath: root })})`;
+    const settled = DateTime.makeUnsafe(time);
+    const idle = {
+      ...liveThreadShell(id, { activeRunId: null }),
+      projectId,
+      worktreePath: root,
+      branch: "main",
+      status: "completed" as const,
+      settledAt: settled,
+    };
+    let calls = 0;
+    let next: ReturnType<typeof liveThreadShell> = idle;
+    const service = yield* inspector(dir, root, projectId, () =>
+      Effect.sync(() => (++calls % 2 ? idle : next)),
+    );
+    const input = { projectId, repository: root };
+    const head = (yield* service.inspect(input, true)).trees[0]!.head;
+    const preview = () =>
+      service
+        .inspect({ ...input, measure: { path: root, head, common: false, preview: true } }, true)
+        .pipe(Effect.map((v) => v.space?.preview));
+    expect(yield* preview()).toMatchObject({
+      changed: false,
+      idle: true,
+      lastActivity: time,
+      settledAt: time,
+      explicit: true,
+    });
+    next = { ...idle, pendingBackgroundTasks: [{ taskId: "test", kind: "command" }] };
+    expect(yield* preview()).toMatchObject({ changed: true, idle: false });
+    next = {
+      ...idle,
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("request"),
+        kind: "command",
+        createdAt: settled,
+      },
+    };
+    expect(yield* preview()).toMatchObject({ changed: true, idle: false });
+    next = { ...idle, latestUserMessageAt: yield* DateTime.now };
+    expect(yield* preview()).toMatchObject({ changed: true, idle: false });
+    next = { ...idle, projectId: ProjectId.make("other") };
+    expect(yield* preview()).toMatchObject({
+      changed: true,
+      idle: null,
+      lastActivity: null,
+      explicit: false,
+    });
+    expect(calls).toBe(10);
   }).pipe(Effect.provide(fixture)),
 );

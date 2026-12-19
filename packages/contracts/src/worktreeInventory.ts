@@ -5,12 +5,44 @@ export const WorktreeInventoryInput = Schema.Struct({
   projectId: ProjectId,
   repository: Schema.optionalKey(Schema.String),
   measure: Schema.optionalKey(
-    Schema.Struct({ path: Schema.String, head: Schema.String, common: Schema.Boolean }),
+    Schema.Struct({
+      path: Schema.String,
+      head: Schema.String,
+      common: Schema.Boolean,
+      preview: Schema.optionalKey(Schema.Boolean),
+    }),
   ),
 });
 export type WorktreeInventoryInput = typeof WorktreeInventoryInput.Type;
 
+const bytes = Schema.NullOr(Schema.Number);
+export const StoragePreview = Schema.Struct({
+  groups: Schema.Struct({
+    source: bytes,
+    dependencies: bytes,
+    build: bytes,
+    cache: bytes,
+    archives: bytes,
+    linked: bytes,
+    other: bytes,
+  }),
+  lastActivity: Schema.NullOr(Schema.String),
+  settledAt: Schema.NullOr(Schema.String),
+  pinned: Schema.Boolean,
+  explicit: Schema.Boolean,
+  taskFolder: Schema.Boolean,
+  idle: Schema.NullOr(Schema.Boolean),
+  changed: Schema.Boolean,
+  localChanges: Schema.NullOr(Schema.Boolean),
+  ignored: Schema.NullOr(Schema.Boolean),
+  baseline: Schema.NullOr(Schema.String),
+  baselineHead: Schema.NullOr(Schema.String),
+  included: Schema.NullOr(Schema.Boolean),
+});
+export type StoragePreview = typeof StoragePreview.Type;
+
 export const WorktreeSpace = Schema.Struct({
+  preview: Schema.optionalKey(StoragePreview),
   logical: Schema.NullOr(Schema.Number),
   allocated: Schema.NullOr(Schema.Number),
   shared: Schema.NullOr(Schema.Number),

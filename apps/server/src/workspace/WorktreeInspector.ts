@@ -14,12 +14,14 @@ import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { makeDiskReader } from "../resourceTelemetry/HostResources.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -28,6 +30,7 @@ import { isFilesystemRoot } from "../worktreesDirectory.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import * as TaskFolderStore from "./TaskFolderStore.ts";
 import { readGitGraph } from "./gitGraph.ts";
+import { readStorageState, taskActivity } from "./storagePreview.ts";
 import { measureWorktreeSpace } from "./worktreeSpace.ts";
 
 export function parseInventory(stdout: string) {
@@ -64,6 +67,7 @@ export class WorktreeInspector extends Context.Service<
 
 const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
+  const projections = yield* ProjectionStoreV2;
   const folders = yield* TaskFolderStore.TaskFolderStore;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitVcsDriver.GitVcsDriver;
@@ -162,63 +166,80 @@ const make = Effect.gen(function* () {
       return yield* unavailable();
     return common;
   });
+  const inventory = Effect.fnUntraced(function* (
+    input: WorktreeInventoryInput,
+    canReadTerminals: boolean,
+  ) {
+    const { project, cwd, root, registrations } = yield* resolve(input);
+    const bindings = yield* readBindings(project.id);
+    const external = yield* externalRoots(project.id);
+    const protectedPaths = new Set(external.flatMap(({ root }) => (root ? [root] : [])));
+    const tasks = new Map<string, { projectPath: string; root: string }>();
+    for (const folder of yield* folders.list.pipe(Effect.mapError(unavailable))) {
+      for (const repo of folder.repositories) {
+        if (folder.projectId !== project.id) protectedPaths.add(repo.worktreePath);
+        else if (same(repo.repositoryPath, cwd)) tasks.set(taskKey(repo.worktreePath), folder);
+      }
+    }
+    const truncated = registrations.length > 100 || bindings.length > 500 || external.length > 2000;
+    const open = canReadTerminals ? yield* terminals.listMetadata : [];
+    const trees = yield* Effect.forEach(
+      registrations.slice(0, 100),
+      (tree) =>
+        Effect.gen(function* () {
+          const local =
+            path.isAbsolute(tree.path) &&
+            !isNetworkPath(tree.path) &&
+            !isFilesystemRoot(tree.path, path);
+          const actual =
+            local && !tree.prunable
+              ? yield* fs.realPath(tree.path).pipe(Effect.orElseSucceed(() => null))
+              : null;
+          const accessible = actual !== null && same(actual, tree.path);
+          const task = tasks.get(taskKey(tree.path));
+          const matches = (location: string) =>
+            same(location, tree.path) || (task !== undefined && same(location, task.projectPath));
+          const guard = task?.root ?? tree.path;
+          const protectedTree =
+            external.length > 2000 ||
+            [...protectedPaths].some(
+              (location) =>
+                matches(location) ||
+                isWithinRoot(path, location, guard) ||
+                isWithinRoot(path, guard, location),
+            );
+          const terminal = canReadTerminals
+            ? open.some(
+                (term) =>
+                  (term.status === "starting" || term.status === "running") &&
+                  (isWithinRoot(path, term.cwd, tree.path) ||
+                    (task !== undefined && isWithinRoot(path, term.cwd, task.root)) ||
+                    (term.worktreePath != null &&
+                      (matches(term.worktreePath) ||
+                        isWithinRoot(path, term.worktreePath, guard)))),
+              )
+            : null;
+          const threads = bindings
+            .slice(0, 500)
+            .filter((row) => matches(row.root ?? root))
+            .map((row) => ({
+              id: ThreadId.make(row.id),
+              title: row.title || row.id,
+              archived: !!row.archived,
+              active: !!row.active,
+              scheduled: !!row.scheduled,
+            }));
+          return { ...tree, accessible, threads, terminal, protected: protectedTree };
+        }),
+      { concurrency: 4 },
+    );
+    return { trees, tasks, truncated, root };
+  });
   const inspect: WorktreeInspector["Service"]["inspect"] = Effect.fn("WorktreeInspector.inspect")(
     function* (input, canReadTerminals) {
-      const { project, cwd, root, registrations } = yield* resolve(input);
-      const bindings = yield* readBindings(project.id);
-      const external = yield* externalRoots(project.id);
-      const protectedPaths = new Set(external.flatMap(({ root }) => (root ? [root] : [])));
-      const tasks = new Map<string, string>();
-      for (const folder of yield* folders.list.pipe(Effect.mapError(unavailable))) {
-        for (const repo of folder.repositories) {
-          if (folder.projectId !== project.id) protectedPaths.add(repo.worktreePath);
-          else if (same(repo.repositoryPath, cwd))
-            tasks.set(taskKey(repo.worktreePath), folder.projectPath);
-        }
-      }
-      const truncated =
-        registrations.length > 100 || bindings.length > 500 || external.length > 2000;
-      const open = canReadTerminals ? yield* terminals.listMetadata : [];
-      const trees = yield* Effect.forEach(
-        registrations.slice(0, 100),
-        (tree) =>
-          Effect.gen(function* () {
-            const local =
-              path.isAbsolute(tree.path) &&
-              !isNetworkPath(tree.path) &&
-              !isFilesystemRoot(tree.path, path);
-            const actual =
-              local && !tree.prunable
-                ? yield* fs.realPath(tree.path).pipe(Effect.orElseSucceed(() => null))
-                : null;
-            const accessible = actual !== null && same(actual, tree.path);
-            const task = tasks.get(taskKey(tree.path));
-            const matches = (location: string) =>
-              same(location, tree.path) || (task !== undefined && same(location, task));
-            const protectedTree = external.length > 2000 || [...protectedPaths].some(matches);
-            const terminal = canReadTerminals
-              ? open.some(
-                  (term) =>
-                    (term.status === "starting" || term.status === "running") &&
-                    (isWithinRoot(path, term.cwd, tree.path) ||
-                      (task !== undefined && isWithinRoot(path, term.cwd, task)) ||
-                      (term.worktreePath != null && matches(term.worktreePath))),
-                )
-              : null;
-            const threads = bindings
-              .slice(0, 500)
-              .filter((row) => matches(row.root ?? root))
-              .map((row) => ({
-                id: ThreadId.make(row.id),
-                title: row.title || row.id,
-                archived: !!row.archived,
-                active: !!row.active,
-                scheduled: !!row.scheduled,
-              }));
-            return { ...tree, accessible, threads, terminal, protected: protectedTree };
-          }),
-        { concurrency: 4 },
-      );
+      const before = yield* inventory(input, canReadTerminals);
+      const { root } = before;
+      let { trees, truncated } = before;
       const target = input.measure;
       const tree = target && trees.find((t) => t.path === target.path && t.head === target.head);
       if (target && (!tree?.accessible || (target.common && !tree.main)))
@@ -231,7 +252,20 @@ const make = Effect.gen(function* () {
         if (target.common && !same(common, path.dirname(directory))) return yield* unavailable();
         const real = yield* fs.realPath(directory).pipe(Effect.mapError(unavailable));
         if (!same(real, directory)) return yield* unavailable();
-        const { candidates, ...sizes } = yield* measureWorktreeSpace(real, target.common).pipe(
+        const initialActivity =
+          target.preview && !target.common
+            ? yield* taskActivity(
+                projections,
+                input.projectId,
+                tree,
+                truncated,
+                before.tasks.has(taskKey(tree.path)),
+              )
+            : null;
+        const { candidates, groups, ...sizes } = yield* measureWorktreeSpace(
+          real,
+          target.common,
+        ).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.provideService(Path.Path, path),
           Effect.mapError(unavailable),
@@ -263,7 +297,34 @@ const make = Effect.gen(function* () {
               .split("\0")
               .reduce((total, name) => total + (candidates.get(name) ?? 0), 0);
         }
-        space = { ...sizes, cache };
+        if (initialActivity) {
+          const state = yield* readStorageState(git, tree.path, tree.head);
+          const after = yield* inventory(input, canReadTerminals);
+          const current = after.trees.find((t) => t.path === tree.path);
+          if (
+            !current?.accessible ||
+            after.root !== root ||
+            current.head !== tree.head ||
+            current.branch !== tree.branch ||
+            (yield* verifyCheckout(root, current.path)) !== common
+          )
+            return yield* unavailable();
+          trees = after.trees;
+          truncated = after.truncated || before.truncated;
+          const tasks = yield* taskActivity(
+            projections,
+            input.projectId,
+            current,
+            truncated,
+            after.tasks.has(taskKey(tree.path)),
+          );
+          const changed = !Equal.equals(tree, current) || !Equal.equals(tasks, initialActivity);
+          space = {
+            ...sizes,
+            cache: changed || truncated ? null : cache,
+            preview: { groups, ...tasks, ...state, changed },
+          };
+        } else space = { ...sizes, cache };
       }
       return {
         trees,

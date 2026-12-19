@@ -23,6 +23,7 @@ import { useEnvironmentQuery, type EnvironmentQueryView } from "../state/query";
 import { reviewEnvironment } from "../state/review";
 import { useEnvironmentScope } from "../state/session";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { StoragePreview } from "./StoragePreview";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -48,7 +49,9 @@ function SpaceDetails({
   query,
   common,
   setCommon,
+  preview,
 }: {
+  preview: boolean;
   tree: Tree;
   query: EnvironmentQueryView<Inventory>;
   common: boolean | null;
@@ -75,7 +78,7 @@ function SpaceDetails({
           disabled={query.isPending}
           onClick={() => (common === false ? query.refresh() : setCommon(false))}
         >
-          {gt("Measure files")}
+          {preview ? gt("Preview storage") : gt("Measure files")}
         </Button>
         {tree.main && (
           <Button
@@ -127,7 +130,10 @@ function SpaceDetails({
                       [gt("Logical size"), show(space.logical)],
                       [gt("On disk"), show(space.allocated)],
                       [gt("Shared"), show(space.shared)],
-                      [gt("Est. reclaimable"), show(space.cache)],
+                      [
+                        space.preview ? gt("Vite cache subset") : gt("Est. reclaimable"),
+                        show(space.cache),
+                      ],
                     ].map(([label, value]) => (
                       <div key={label}>
                         <dt className="text-muted-foreground">{label}</dt>
@@ -138,11 +144,15 @@ function SpaceDetails({
                   <p className="mt-2 text-muted-foreground">
                     {common
                       ? gt("Counted once for the repository.")
-                      : gt(
-                          "Known external hard links are included in disk usage. Only ignored Vite cache files count toward the estimate.",
-                        )}
+                      : space.preview
+                        ? gt(
+                            "The Vite subset only counts ignored single-link cache files. Savings are unverified.",
+                          )
+                        : gt(
+                            "Known external hard links are included in disk usage. Only ignored Vite cache files count toward the estimate.",
+                          )}
                   </p>
-                  {!common && space.cache === null && (
+                  {!common && !space.preview && space.cache === null && (
                     <p className="text-muted-foreground">
                       {gt("Protected or insufficient information to estimate.")}
                     </p>
@@ -159,15 +169,21 @@ function InventoryList({
   currentPath,
   graph,
   onGraph,
+  days,
+  setDays,
   onOpen,
 }: {
   target: Target;
+  days: number | null;
+  setDays: (days: number | null) => void;
   currentPath: string;
   graph: string | null;
   onGraph: ((focus: string | null) => void) | null;
   onOpen: () => void;
 }) {
   const gt = useGT();
+  const supportsPreview = useServerConfigs().get(target.environmentId)?.environment.capabilities
+    .storagePreview;
   const [expanded, setExpanded] = useState<string | null>(null);
   const [measure, setMeasure] = useState<WorktreeInventoryInput["measure"]>();
   const details = useEnvironmentQuery(
@@ -372,6 +388,7 @@ function InventoryList({
                         </Button>
                       )}
                       <SpaceDetails
+                        preview={!!supportsPreview}
                         tree={tree}
                         query={details}
                         common={measure?.common ?? null}
@@ -379,10 +396,26 @@ function InventoryList({
                           setMeasure(
                             common === null
                               ? undefined
-                              : { path: tree.path, head: tree.head, common },
+                              : {
+                                  path: tree.path,
+                                  head: tree.head,
+                                  common,
+                                  ...(!common && supportsPreview ? { preview: true } : {}),
+                                },
                           )
                         }
                       />
+                      {measured?.space?.preview && (
+                        <StoragePreview
+                          inventory={measured}
+                          tree={tree}
+                          evidence={measured.space.preview}
+                          environmentId={target.environmentId}
+                          projectId={target.input.projectId}
+                          days={days}
+                          setDays={setDays}
+                        />
+                      )}
                     </div>
                   )}
                 </div>
@@ -405,6 +438,8 @@ export function WorktreeInventoryButton({
   compact?: boolean;
 }) {
   const gt = useGT();
+  const scope = JSON.stringify([project.environmentId, project.id]);
+  const [draft, setDraft] = useState<{ scope: string; days: number | null } | null>(null);
   const [graph, setGraph] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
@@ -426,6 +461,7 @@ export function WorktreeInventoryButton({
       onOpenChange={(value) => {
         setOpen(value);
         if (value) setGraph(null);
+        setDraft(null);
       }}
     >
       <DialogTrigger
@@ -475,11 +511,16 @@ export function WorktreeInventoryButton({
           {open && (
             <InventoryList
               key={JSON.stringify([environmentId, project.id, repository])}
+              days={draft?.scope === scope ? draft.days : 14}
+              setDays={(days) => setDraft({ scope, days })}
               target={{ environmentId, input: { projectId: project.id, repository } }}
               currentPath={currentPath ?? repository}
               graph={graph}
               onGraph={capabilities?.gitGraph ? setGraph : null}
-              onOpen={() => setOpen(false)}
+              onOpen={() => {
+                setDraft(null);
+                setOpen(false);
+              }}
             />
           )}
         </DialogPanel>
