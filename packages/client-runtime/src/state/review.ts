@@ -20,6 +20,8 @@ import {
 } from "./runtime.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 
+export { previewRetention } from "../storagePreview.ts";
+
 interface PreviewRevisionState {
   readonly key: string | null;
   /** When the preview's pending read was first seen; set only while it waits. */

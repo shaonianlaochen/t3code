@@ -21,6 +21,14 @@ vi.mock("../state/session", () => ({ useEnvironmentScope: () => state.allowed })
 vi.mock("../state/entities", () => ({
   useServerConfigs: () =>
     new Map([
+      [
+        "preview",
+        { environment: { capabilities: { worktreeInventory: true, storagePreview: true } } },
+      ],
+      [
+        "second",
+        { environment: { capabilities: { worktreeInventory: true, storagePreview: true } } },
+      ],
       ["offline", { environment: { capabilities: { worktreeInventory: true, gitGraph: true } } }],
       ["local", { environment: { capabilities: { worktreeInventory: true, gitGraph: true } } }],
     ]),
@@ -81,6 +89,41 @@ vi.mock("../state/review", async () => {
         threads: tree.threads.map((t) => ({ ...t, active: true })),
       })),
       space: { logical: 10240, allocated: 8192, shared: 4096, cache: null, incomplete: null },
+    }),
+  );
+  const preview = Atom.make(
+    AsyncResult.success({
+      ...inventory,
+      space: {
+        logical: 10240,
+        allocated: 8192,
+        shared: 4096,
+        cache: null,
+        incomplete: null,
+        preview: {
+          groups: {
+            source: 4096,
+            dependencies: 0,
+            build: 0,
+            cache: 0,
+            archives: 0,
+            linked: 4096,
+            other: 0,
+          },
+          lastActivity: null,
+          settledAt: null,
+          idle: null,
+          pinned: false,
+          explicit: false,
+          taskFolder: false,
+          changed: false,
+          localChanges: true,
+          ignored: true,
+          baseline: null,
+          baselineHead: null,
+          included: null,
+        },
+      },
     }),
   );
   const graph: GitGraphPage = {
@@ -147,7 +190,7 @@ vi.mock("../state/review", async () => {
       },
       worktrees: ({ input }: { input: WorktreeInventoryInput }) => {
         state.requests.push(input);
-        return input.measure ? measured : listed;
+        return input.measure?.preview ? preview : input.measure ? measured : listed;
       },
     },
   };
@@ -273,4 +316,43 @@ it("drops local history when the next environment cannot connect", async () => {
   await expect.element(dialog.getByRole("listbox")).not.toBeInTheDocument();
   await screen.rerender(<WorktreeInventoryButton project={project} />);
   await expect.element(dialog.getByText("+added")).toBeVisible();
+});
+
+it("keeps the retention draft in the current environment and discards it when closed", async () => {
+  state.allowed = true;
+  state.requests = [];
+  const view = (id: string) => (
+    <WorktreeInventoryButton project={{ ...project, environmentId: EnvironmentId.make(id) }} />
+  );
+  await using screen = await render(view("preview"));
+  const trigger = screen.getByRole("button", { name: "Inspect worktrees" });
+  const dialog = page.getByRole("dialog");
+  const draft = dialog.getByRole("combobox", { name: "Project draft" });
+  const measure = async () => {
+    await dialog.getByRole("button", { name: /main/ }).click();
+    await dialog.getByRole("button", { name: "Preview storage" }).click();
+    await expect.element(draft).toHaveTextContent("Review after 14 days");
+  };
+  await trigger.click();
+  await measure();
+  expect(state.requests.findLast((r) => r.measure)?.measure).toMatchObject({
+    path: "/repo",
+    preview: true,
+    common: false,
+  });
+  await dialog.getByText("Protection and retention").click();
+  await expect.element(dialog.getByText("Local changes or unknown file status")).toBeVisible();
+  await draft.click();
+  await page.getByRole("option", { name: "Keep indefinitely" }).click();
+  await expect.element(dialog.getByText(/Simulated savings · 0/)).toBeVisible();
+  await screen.rerender(view("second"));
+  await expect.element(draft).not.toBeInTheDocument();
+  await measure();
+  await draft.click();
+  await page.getByRole("option", { name: "Review after 90 days" }).click();
+  await expect.element(draft).toHaveTextContent("Review after 90 days");
+  await dialog.getByRole("link", { name: "Review storage" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await trigger.click();
+  await measure();
 });

@@ -5,7 +5,8 @@ import {
   type ProjectId,
   type WorktreeInventoryInput,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { previewRetention } from "@t3tools/client-runtime/state/review";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
@@ -20,16 +21,25 @@ import { useReturnToThread } from "../thread-inspector-navigation";
 import { GitGraphHistory } from "./GitGraphHistory";
 import { SheetActionButton } from "./gitSheetComponents";
 
-export function WorktreeInventorySection({
-  environmentId,
-  projectId,
-  repositories,
-}: {
+type Props = {
   environmentId: EnvironmentId;
   projectId: ProjectId;
   repositories: readonly string[];
-}) {
+};
+export function WorktreeInventorySection(props: Props) {
+  return (
+    <ProjectInventory
+      key={JSON.stringify([props.environmentId, props.projectId, props.repositories])}
+      {...props}
+    />
+  );
+}
+
+function ProjectInventory({ environmentId, projectId, repositories }: Props) {
   const gt = useGT();
+  const m = useMessages();
+  const [days, setDays] = useState<number | null>(14);
+  const [expanded, setExpanded] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
   const repository = choice ?? repositories[0];
   const input = repository ? { projectId, repository } : { projectId };
@@ -50,11 +60,17 @@ export function WorktreeInventorySection({
       ? reviewEnvironment.worktrees({ environmentId, input: { ...input, measure } })
       : null,
   );
+  const supportsPreview = config?.environment.capabilities.storagePreview;
   if (!supported) return null;
   const measured = measure && !details.error && !details.isPending ? details.data : null;
   const data = measured ?? result.data;
   const tree = data?.trees.find((t) => t.path === selected);
   const space = measured?.space;
+  const preview = space?.preview;
+  const model =
+    measured && tree && preview
+      ? previewRetention(measured, tree, preview, config ?? undefined, projectId, days, m)
+      : null;
   const show = (value: number | null) => (value === null ? gt("Unknown") : formatBytes(value));
   if (
     visible &&
@@ -83,6 +99,8 @@ export function WorktreeInventorySection({
         label={visible ? gt("Hide worktrees") : gt("Inspect worktrees")}
         onPress={() => {
           setVisible(!visible);
+          setDays(14);
+          setExpanded(false);
           setMeasure(undefined);
           setSelected(null);
         }}
@@ -173,11 +191,23 @@ export function WorktreeInventorySection({
             <>
               <SheetActionButton
                 icon="folder"
-                label={details.isPending ? gt("Cancel") : gt("Measure files")}
+                label={
+                  details.isPending
+                    ? gt("Cancel")
+                    : supportsPreview
+                      ? gt("Preview storage")
+                      : gt("Measure files")
+                }
                 onPress={() => {
                   if (details.isPending) setMeasure(undefined);
                   else if (measure && !measure.common) details.refresh();
-                  else setMeasure({ path: tree.path, head: tree.head, common: false });
+                  else
+                    setMeasure({
+                      path: tree.path,
+                      head: tree.head,
+                      common: false,
+                      ...(supportsPreview ? { preview: true } : {}),
+                    });
                 }}
               />
               {tree.main && !details.isPending && (
@@ -221,18 +251,119 @@ export function WorktreeInventorySection({
                   })}
                 </AppText>
                 <AppText>
-                  {gt("Shared {shared} · Est. reclaimable {cache}", {
-                    shared: show(space.shared),
-                    cache: show(space.cache),
-                  })}
+                  {preview
+                    ? gt("Shared {shared} · Vite cache subset {cache}", {
+                        shared: show(space.shared),
+                        cache: show(space.cache),
+                      })
+                    : gt("Shared {shared} · Est. reclaimable {cache}", {
+                        shared: show(space.shared),
+                        cache: show(space.cache),
+                      })}
                 </AppText>
                 <AppText textRole="footnote">
                   {measure?.common
                     ? gt("Counted once for the repository.")
-                    : gt(
-                        "Known external hard links are included in disk usage. Only ignored Vite cache files count toward the estimate.",
-                      )}
+                    : preview
+                      ? gt(
+                          "The Vite subset only counts ignored single-link cache files. Savings are unverified.",
+                        )
+                      : gt(
+                          "Known external hard links are included in disk usage. Only ignored Vite cache files count toward the estimate.",
+                        )}
                 </AppText>
+                {model && preview && (
+                  <>
+                    <AppText>
+                      {model.review
+                        ? gt("Check ownership and production use before any review.")
+                        : gt("Keep this worktree")}
+                    </AppText>
+                    <AppText>
+                      {gt("Last task activity · {when}", {
+                        when: preview.lastActivity
+                          ? new Date(preview.lastActivity).toLocaleString()
+                          : gt("Unknown"),
+                      })}
+                    </AppText>
+                    <AppText>
+                      {gt("Simulated savings · {bytes} · rebuild time unknown", {
+                        bytes: show(model.savings),
+                      })}
+                    </AppText>
+                    <SheetActionButton
+                      icon="folder"
+                      label={expanded ? gt("Hide details") : gt("Protection and retention")}
+                      onPress={() => setExpanded(!expanded)}
+                    />
+                    {expanded && (
+                      <>
+                        {model.groups.map(([name, size, cost]) => (
+                          <AppText key={name} textRole="footnote">
+                            {name} · {show(size)} · {cost}
+                          </AppText>
+                        ))}
+                        <AppText textRole="footnote">
+                          {gt(
+                            "Categories use path hints. Linked files are counted separately. Do not add totals across worktrees.",
+                          )}
+                        </AppText>
+                        {model.reasons.map((reason) => (
+                          <AppText key={reason}>{reason}</AppText>
+                        ))}
+                        <AppText>
+                          {gt(
+                            "This simulation keeps production, backups, user data and unverified outputs.",
+                          )}
+                        </AppText>
+                        {preview.baseline && preview.baselineHead && (
+                          <AppText>
+                            {gt("Saved baseline · {name} · {hash}", {
+                              name: preview.baseline,
+                              hash: preview.baselineHead.slice(0, 10),
+                            })}
+                          </AppText>
+                        )}
+                        {preview.included === true && (
+                          <AppText>{gt("The saved remote main contains this commit.")}</AppText>
+                        )}
+                        <AppText>
+                          {gt("Current rules · {source} · {rules}", {
+                            source: model.source,
+                            rules: model.current,
+                          })}
+                        </AppText>
+                        <AppText>
+                          {gt("Current file protection · {policy}", { policy: model.keep })}
+                        </AppText>
+                        <AppText>
+                          {gt("Simulated conditions only · {rules}", { rules: model.possible })}
+                        </AppText>
+                        <ListSection title={gt("Project draft")}>
+                          {[null, 14, 30, 60, 90].map((n, i) => (
+                            <ListChoiceRow
+                              key={n ?? "keep"}
+                              selected={days === n}
+                              separated={i > 0}
+                              onPress={() => setDays(n)}
+                              label={
+                                n === null
+                                  ? gt("Keep indefinitely")
+                                  : gt("Review after {days} days", { days: n })
+                              }
+                            />
+                          ))}
+                        </ListSection>
+                        <AppText>{model.timing}</AppText>
+                        <AppText textRole="footnote">
+                          {gt(
+                            "Time starts from the later of settlement and task activity. Closing discards the draft. Existing automatic cleanup is unchanged.",
+                          )}
+                        </AppText>
+                      </>
+                    )}
+                  </>
+                )}
               </>
             )
           )}

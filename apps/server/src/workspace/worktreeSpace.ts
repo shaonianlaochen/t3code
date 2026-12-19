@@ -4,6 +4,24 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+// Path conventions describe usage only. They never establish ownership or recoverability.
+function storageGroup(relative: string) {
+  if (
+    /(^|\/)(backup[s]?|rollback|archives?)(\/|$)|\.(zip|tar|tgz|gz|7z|bak|xz|zst)$/i.test(relative)
+  )
+    return "archives";
+  if (/(^|\/)(\.vite|\.cache|\.turbo|\.parcel-cache)(\/|$)/.test(relative)) return "cache";
+  if (/(^|\/)(node_modules|\.pnpm-store|vendor|\.venv)(\/|$)/.test(relative)) return "dependencies";
+  if (/(^|\/)(dist|build|out|target|coverage|\.next)(\/|$)/.test(relative)) return "build";
+  if (
+    /\.(?:[cm]?[jt]sx?|css|html|vue|svelte|swift|kt|java|py|go|rs|c|cpp|h|cs|rb|php|sh)$/i.test(
+      relative,
+    )
+  )
+    return "source";
+  return "other";
+}
+
 const MAX_LINKS = 200_000;
 const MAX_CACHE_PATH_BYTES = 256 * 1024;
 
@@ -22,6 +40,15 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
   let counted = false;
   let reliable = true;
   let incomplete: WorktreeSpace["incomplete"] = null;
+  const groups = {
+    source: 0,
+    dependencies: 0,
+    build: 0,
+    cache: 0,
+    archives: 0,
+    linked: 0,
+    other: 0,
+  };
   const directories = [root];
   const inspectEntry = Effect.fnUntraced(function* (
     directory: string,
@@ -60,8 +87,13 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
     counted = true;
     logical += Number(stat.size);
     allocated += bytes;
-    if (common || count !== 1n) return;
+    if (common) return;
+    if (count !== 1n) {
+      groups.linked += bytes;
+      return;
+    }
     const relative = path.relative(root, file).split(path.sep).join("/");
+    groups[storageGroup(relative)] += bytes;
     if (/(?:^|\/)node_modules\/\.vite\/deps\/[^/]+\.js(?:\.map)?$/.test(relative)) {
       namesSize += relative.length * 4 + 1;
       if (namesSize <= MAX_CACHE_PATH_BYTES) candidates.set(relative, bytes);
@@ -109,6 +141,18 @@ export const measureWorktreeSpace = Effect.fn("measureWorktreeSpace")(function* 
     allocated: reliable && (!incomplete || counted) ? allocated : null,
     shared: reliable && !incomplete ? (common ? allocated : shared) : null,
     incomplete,
+    groups:
+      reliable && !incomplete
+        ? groups
+        : {
+            source: null,
+            dependencies: null,
+            build: null,
+            cache: null,
+            archives: null,
+            linked: null,
+            other: null,
+          },
     candidates,
   };
 });

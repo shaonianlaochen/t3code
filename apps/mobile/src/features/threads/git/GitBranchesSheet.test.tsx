@@ -7,9 +7,10 @@ type InputProps = {
   value: string;
   onChangeText: (value: string) => void;
 };
-type ActionProps = { label: string; disabled: boolean; onPress: () => void };
+type ActionProps = { selected?: boolean; label: string; disabled: boolean; onPress: () => void };
 const state = vi.hoisted(() => ({
   refName: null as string | null,
+  preview: false,
   measurements: 0,
   repository: "" as string | undefined,
   refresh: vi.fn(),
@@ -57,7 +58,9 @@ vi.mock("../../../components/ui/AppText", () => ({
 }));
 vi.mock("../../../state/entities", () => ({
   useEnvironmentServerConfig: () => ({
-    environment: { capabilities: { worktreeInventory: true, gitGraph: true } },
+    environment: {
+      capabilities: { worktreeInventory: true, gitGraph: true, storagePreview: state.preview },
+    },
   }),
 }));
 vi.mock("../../../state/session", () => ({ useEnvironmentScope: () => true }));
@@ -65,10 +68,11 @@ vi.mock("../thread-inspector-navigation", () => ({ useReturnToThread: () => stat
 vi.mock("../../../state/review", () => ({
   reviewEnvironment: {
     graph: ({ input }: { input: { detail?: unknown } }) => (input.detail ? "detail" : "graph"),
-    worktrees: ({ input }: { input: { measure?: unknown; repository?: string } }) => {
+    worktrees: ({ input }: { input: { measure?: { preview?: boolean }; repository?: string } }) => {
       state.repository = input.repository;
       if (input.measure) {
         state.measurements++;
+        expect(input.measure.preview === true).toBe(state.preview);
         return "measured";
       }
       return "inventory";
@@ -96,6 +100,40 @@ vi.mock("../../../state/query", () => ({
               ? {
                   refresh: state.refresh,
                   data: {
+                    measuredAt: "2026-12-19T00:00:00Z",
+                    space:
+                      state.preview && atom === "measured"
+                        ? {
+                            logical: 10240,
+                            allocated: 8192,
+                            shared: 4096,
+                            cache: null,
+                            incomplete: null,
+                            preview: {
+                              groups: {
+                                source: 4096,
+                                dependencies: 0,
+                                build: 0,
+                                cache: 0,
+                                archives: 0,
+                                linked: 4096,
+                                other: 0,
+                              },
+                              lastActivity: null,
+                              settledAt: null,
+                              idle: null,
+                              pinned: false,
+                              explicit: false,
+                              taskFolder: false,
+                              changed: false,
+                              localChanges: true,
+                              ignored: true,
+                              baseline: null,
+                              baselineHead: null,
+                              included: null,
+                            },
+                          }
+                        : null,
                     trees: [
                       {
                         branch: "feature/usage",
@@ -197,6 +235,7 @@ function setup(
 ) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   state.refresh.mockClear();
+  state.preview = false;
   state.measurements = 0;
   state.refName = null;
   state.branch = branch;
@@ -318,4 +357,26 @@ it("returns from commit history to the worktree and its linked thread", () => {
   screen.press("Task A");
   expect(state.opened).toHaveBeenCalledWith({ environmentId: "environment", threadId: "task" });
   expect(state.worktrees).toHaveLength(0);
+});
+
+it("reveals storage only on request and resets the local simulation when hidden", () => {
+  using screen = setup();
+  state.preview = true;
+  screen.render();
+  const show = () => {
+    screen.press("Inspect worktrees");
+    screen.press("feature/usage");
+    screen.press("Preview storage");
+    screen.press("Protection and retention");
+    expect(state.actions.get("Review after 14 days")?.selected).toBe(true);
+  };
+  expect(state.measurements).toBe(0);
+  show();
+  screen.press("Keep indefinitely");
+  expect(state.actions.get("Keep indefinitely")?.selected).toBe(true);
+  screen.press("Hide worktrees");
+  show();
+  expect(state.actions.get("Keep indefinitely")?.selected).toBe(false);
+  expect(state.worktrees).toEqual([]);
+  expect(state.refresh).not.toHaveBeenCalled();
 });
