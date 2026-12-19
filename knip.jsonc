@@ -79,6 +79,10 @@
         "transcribe-cpp",
       ],
     },
+    "apps/personal-assistant-harness": {
+      // The standalone pack builds the demo. The Chinese audit reads its corpus from stdin.
+      "entry": ["src/demo.ts", "eval/audit-zh.mjs"],
+    },
     "apps/desktop": {
       // Electron loads these bundles by filename rather than importing them.
       "entry": [

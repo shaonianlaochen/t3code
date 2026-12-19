@@ -8,7 +8,7 @@
 
 基线的 Dreaming 直接把正则捕获值当作事实。纠正后仍按原槽识别同一事项，后续同义表达可能生成第二个槽。删除账本只记录一个槽，漏掉同值副本和反馈派生项。Reflection 依赖固定话题和反馈句式，没有模型分析及回复证据。会话保存人格快照，缺少可审查的独立核心版本。先在基线上运行三条整改测试，三条均失败，分别覆盖错误事实、纠正后两条命中、缺少核心历史。
 
-复用 [M0 源码基线](m0/docs/02-sources.md) 与 [M2 模块评审](M2.md)。只读复核本地 ScallopBot 107818e 的 fact-extractor、fact-dedupe、reflection，采用结构化候选、确定性身份核对、独立反思提案的组合。沿用已移植的余弦函数、Chinese Open Wordnet、ICU、Effect Schema、SQLite 事务、持久队列和加密账本。没有引入英文空白分词、SOUL 写入链、Letta 第二份文件投影或 memU Python 主机。大肥鱼沿用已归档的证据边界与 persona-loop 评测规则。未克隆或安装依赖。
+复用 [M0 源码基线](M0-source.md#校验及查阅 "m0/docs/02-sources.md") 与 [M2 模块评审](M2.md)。只读复核本地 ScallopBot 107818e 的 fact-extractor、fact-dedupe、reflection，采用结构化候选、确定性身份核对、独立反思提案的组合。沿用已移植的余弦函数、Chinese Open Wordnet、ICU、Effect Schema、SQLite 事务、持久队列和加密账本。没有引入英文空白分词、SOUL 写入链、Letta 第二份文件投影或 memU Python 主机。大肥鱼沿用已归档的证据边界与 persona-loop 评测规则。未克隆或安装依赖。
 
 ## 冻结项与实际行为
 

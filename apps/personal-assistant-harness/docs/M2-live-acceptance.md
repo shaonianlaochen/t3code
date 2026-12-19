@@ -89,7 +89,7 @@ start_m2_review() (
 
 ## P3 双人盲评
 
-沿用 [冻结门槛](m0/docs/08-acceptance.md)、[题库](../eval/zh.txt) 及本地 persona-loop-lab 94461673 的 review-rubric.md、scenario-design.md。只复用规则与题目结构，不运行 Python。当前只统计结构，没有生成留出或封存回复。
+沿用 [冻结门槛](M0-source.md#校验及查阅 "m0/docs/08-acceptance.md")、[题库](../eval/zh.txt) 及本地 persona-loop-lab 94461673 的 review-rubric.md、scenario-design.md。只复用规则与题目结构，不运行 Python。当前只统计结构，没有生成留出或封存回复。
 
 | 每类按文件顺序 | 场景 | 双轮 | 单版本请求 |
 | -------------- | ---: | ---: | ---------: |

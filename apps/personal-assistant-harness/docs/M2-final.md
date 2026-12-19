@@ -2,9 +2,9 @@
 
 2026-12-16 UTC · feature/personal-assistant · ccd023f7a7c742b25311aae51769fc26f9263a4a · 0.2.1
 
-**结论为未通过。** 本次完成本地验收审查。明确否认的句子被写为用户事实，纠正后的同一偏好能在删除后继续被召回。按 [冻结验收规则](m0/docs/08-acceptance.md) 阻断发布。真实 GPT、双人盲评及真实设备尚无结果。即使后续对话表现良好，也不能抵消本地缺陷。未改运行时，未进入 M3。
+**结论为未通过。** 本次完成本地验收审查。明确否认的句子被写为用户事实，纠正后的同一偏好能在删除后继续被召回。按 [冻结验收规则](M0-source.md#校验及查阅 "m0/docs/08-acceptance.md") 阻断发布。真实 GPT、双人盲评及真实设备尚无结果。即使后续对话表现良好，也不能抵消本地缺陷。未改运行时，未进入 M3。
 
-[需求基线](m0/docs/01-prd.md) · [设计与遗忘边界](m0/docs/05-architecture.md) · [原 M2 结果](M2.md) · [0.2.1 回归](M2-0.2.1.md) · [S2 复验](M2-S2-verification.txt) · [本轮输入与输出](M2-final-evidence.txt) · [真实模型验收方案](M2-live-acceptance.md)
+[需求基线](M0-source.md#校验及查阅 "m0/docs/01-prd.md") · [设计与遗忘边界](M0-source.md#校验及查阅 "m0/docs/05-architecture.md") · [原 M2 结果](M2.md) · [0.2.1 回归](M2-0.2.1.md) · [S2 复验](M2-S2-verification.txt) · [本轮输入与输出](M2-final-evidence.txt) · [真实模型验收方案](M2-live-acceptance.md)
 
 ## 需求与实际行为
 

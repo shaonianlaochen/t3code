@@ -4,7 +4,7 @@
 
 ## 取证范围
 
-- 优先使用 M0 本地 Git 工作树、[归档对象清单](m0/evidence/upstream.json)、[本地清单](m0/evidence/local.json) 与 M2 已有的 memU 树。稀疏快照中缺少的文件按固定 Git blob 补读。另查 Letta 主仓的源码位置，以及 Waku 适配器提及的 Mem0 对应的 TypeScript OSS 版本。文件表列出本轮核对的 57 个文件，第二列均相对各组根目录。逐个比对本地文件的 Git 对象 ID 和快照记录。表中 HDSI 路径以离线仓库中的插件为根，未访问 Bot、生产配置、用户数据或人格资料。
+- 优先使用 M0 本地 Git 工作树、[归档对象清单](M0-source.md#校验及查阅 "m0/evidence/upstream.json")、[本地清单](M0-source.md#校验及查阅 "m0/evidence/local.json") 与 M2 已有的 memU 树。稀疏快照中缺少的文件按固定 Git blob 补读。另查 Letta 主仓的源码位置，以及 Waku 适配器提及的 Mem0 对应的 TypeScript OSS 版本。文件表列出本轮核对的 57 个文件，第二列均相对各组根目录。逐个比对本地文件的 Git 对象 ID 和快照记录。表中 HDSI 路径以离线仓库中的插件为根，未访问 Bot、生产配置、用户数据或人格资料。
 - 未克隆、安装依赖、启动服务或调用模型。仅在独立临时目录使用 Node 24.22.3、内置 SQLite 3.54.1 与合成数据。未运行 Python、上游全套测试、网络适配器或 HDSI 代码。没有把参考源码作为运行时依赖。
 - ScallopBot 的去重和指纹、Letta 的路径判定直接运行固定版本原函数。加载钩子仅将去重文件的 embeddings.js 指向同版 embeddings.ts。相同向量用手工构造的极端值，检查控制流，不推断实际模型相似度。
 - SQLite 实验从上游文件按行读取表、触发器及语句。ScallopBot 只取两张表、关系插入及主表删除。Waku 只取事实表和 FTS。PersonalClaw 只补齐语句所需列，以相同列集重现快照合并 SQL。低层 upsert 没有经过调用方的写入授权与仲裁。Mem0 只取历史表及插入语句。结果只证明 SQL 语义，不证明上游整套应用一定触发该行为。
@@ -33,7 +33,7 @@ SQLite.foreignKeys []
 
 ## 源码定位
 
-每组首行给出仓库与提交，后续为 Git blob 与文件路径。依据公开仓库、提交、路径可直接定位文件。许可证沿用 [M0](m0/docs/02-sources.md) 和 [M2](M2.md) 调查，额外核对 Mem0 的 Apache-2.0 声明。这里不分发第三方源文件。
+每组首行给出仓库与提交，后续为 Git blob 与文件路径。依据公开仓库、提交、路径可直接定位文件。许可证沿用 [M0](M0-source.md#校验及查阅 "m0/docs/02-sources.md") 和 [M2](M2.md) 调查，额外核对 Mem0 的 Apache-2.0 声明。这里不分发第三方源文件。
 
 ```text
 PersonalClaw/PersonalClaw @ eec2e9e60f98837517571e22a5907be4c3fef3ea

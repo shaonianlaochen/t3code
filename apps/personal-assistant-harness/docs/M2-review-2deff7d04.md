@@ -2,7 +2,7 @@
 
 2026-12-16 UTC · feature/personal-assistant · 2deff7d04fb10c8c6fe5b0e73817ed85f736bc74
 
-[冻结要求](m0/docs/08-acceptance.md) · [上次整改](M2-remediation.md) · [本轮输出](M2-review-2deff7d04.txt) · [专用凭据配置及获批上限](M2-live-acceptance.md)
+[冻结要求](M0-source.md#校验及查阅 "m0/docs/08-acceptance.md") · [上次整改](M2-remediation.md) · [本轮输出](M2-review-2deff7d04.txt) · [专用凭据配置及获批上限](M2-live-acceptance.md)
 
 **未达到真实连通性验证的启动条件。** 现有实现对明确删除后的关联引文、同义纠正处理不完整。另有旧快照恢复过时状态的风险。以下均用合成数据复现，未提交任何模型请求，未读取或收集真实密钥。复审未修改产品代码及测试判定逻辑。
 
