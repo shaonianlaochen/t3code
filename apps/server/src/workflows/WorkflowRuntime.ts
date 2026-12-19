@@ -8,6 +8,9 @@ import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 
+import { enabledProviderInstanceIds } from "@t3tools/contracts";
+import { runtime as distribution } from "@t3tools/shared/distribution";
+import { independentHome } from "@t3tools/shared/distributionHome";
 import type {
   WorkflowDefinitionChangeResult,
   WorkflowDefinitionFiles,
@@ -98,7 +101,24 @@ const loading = Semaphore.makeUnsafe(1);
 // since importing a module is.
 const LOAD_DEADLINE_MS = 20_000;
 
+// Capture the Effect at definition time. Replaying a run reads current availability,
+// never a serialized settings snapshot or a profile inferred from the module path.
+export const workflowProfile = (
+  stateDir: string,
+  settings: ServerSettings.ServerSettingsService["Service"],
+) =>
+  settings.getSettings.pipe(
+    Effect.map((current) => ({
+      distributionId: distribution.id,
+      stateDir: independentHome(stateDir),
+      enabledProviders: enabledProviderInstanceIds(current),
+    })),
+    Effect.orElseSucceed(() => null),
+  );
+type Profile = ReturnType<typeof workflowProfile>;
+
 interface Evaluation {
+  readonly profile: Profile;
   readonly registered: Array<unknown>;
   open: boolean;
 }
@@ -141,7 +161,14 @@ const evaluate = async (url: string, evaluation: Evaluation): Promise<ReadonlyAr
     return definition;
   }) as typeof api.workflow;
   Object.assign(globalThis, {
-    T3: { ...t3, workflow },
+    T3: {
+      ...t3,
+      workflow,
+      get runtimeProfile() {
+        const current = evaluating.getStore();
+        return current?.open ? current.profile : Effect.succeed(null);
+      },
+    },
     Effect: effect,
     Schema: schema,
     Option: option,
@@ -189,13 +216,14 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
   module: string,
   load = 0,
   deadlineMs = LOAD_DEADLINE_MS,
+  profile: Profile = Effect.succeed(null),
 ) {
   const path = yield* Path.Path;
   const file = path.resolve(module);
   const url = NodeURL.pathToFileURL(file).href + (load === 0 ? "" : `?${load}`);
   const definitions = yield* Effect.tryPromise({
     try: () => {
-      const evaluation: Evaluation = { registered: [], open: true };
+      const evaluation: Evaluation = { registered: [], open: true, profile };
       forget(file);
       return within(evaluate(url, evaluation), deadlineMs).finally(() => {
         evaluation.open = false;
@@ -296,6 +324,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   >,
   where: string,
   kept: Effect.Effect<boolean>,
+  profile: Profile = Effect.succeed(null),
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -415,7 +444,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   );
   /** The workflows the file at `from` defines, or what is wrong with it as the file `name`. */
   const load = Effect.fn("WorkflowRuntime.load")(function* (from: string, name: string) {
-    const definitions = yield* loadDefinitions(from, ++loads).pipe(
+    const definitions = yield* loadDefinitions(from, ++loads, undefined, profile).pipe(
       Effect.provideContext(services),
       Effect.result,
     );
@@ -975,6 +1004,7 @@ export const layer = Layer.effectContext(
           Effect.map((rows) => rows.length > 0),
           Effect.orElseSucceed(() => true),
         ),
+        workflowProfile(config.stateDir, settings),
       ),
       where,
     );
